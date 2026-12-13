@@ -35,6 +35,25 @@ export function isBlank(px, w, h) {
   return true;
 }
 
+// ------------------------------------------------------------------ light page
+/** Share of sampled pixels that must be light for a page to count as already light. */
+export const LIGHT_PAGE_SHARE = 0.6;
+
+/** True when most of the page is light (a white-background slide): Smart Invert would turn it dark. */
+export function isLightPage(px, w, h) {
+  if (!w || !h) return false;
+  const sx = Math.max(1, Math.floor(w / 160)), sy = Math.max(1, Math.floor(h / 160));
+  let light = 0, total = 0;
+  for (let y = 0; y < h; y += sy) {
+    for (let x = 0; x < w; x += sx) {
+      const i = (y * w + x) * 4;
+      if (luma709(px[i], px[i + 1], px[i + 2]) >= 128) light++;
+      total++;
+    }
+  }
+  return light >= total * LIGHT_PAGE_SHARE;
+}
+
 // ------------------------------------------------------------------ diagram boxes
 function lightMap(px, w, h) {
   const out = new Uint8Array(w * h);
@@ -312,7 +331,7 @@ export function resolveMode(filters, ft) {
   if (mode === "keep-original") return { filters: [], skipAll: true, skipLogo: true, skipAuto: true };
   if (mode === "skip-invert") return { filters: filters.filter((f) => f !== "invert"), skipAll: false, skipLogo, skipAuto };
   if (mode === "force-invert") return { filters: filters.includes("invert") ? [...filters] : ["invert", ...filters], skipAll: false, skipLogo, skipAuto };
-  return { filters: [...filters], skipAll: false, skipLogo, skipAuto };
+  return { filters: [...filters], skipAll: false, skipLogo, skipAuto, auto: true };
 }
 
 function act(px, i, action, orig) {
@@ -391,7 +410,11 @@ export function processPage(px, w, h, msg) {
   const windowSize = msg.windowSize || (ink === "fine" || ink === "bold" ? INK_WINDOW[ink] : 34);
   const orig = ft && ft.invertMode !== "keep-original" && ft.regions?.some((r) => r.action === "preserve") ? px.slice() : null;
   const mode = resolveMode(msg.filters || [], ft);
-  if (!mode.skipAll && mode.filters.length) applyFilters(px, w, h, mode.filters, !!msg.preserveImages && !mode.skipAuto, windowSize);
+  // "auto" Smart Invert only flips dark pages; an already-light page keeps its background
+  // (blank pages still go through applyFilters, which turns them pure white).
+  let filters = mode.filters;
+  if (mode.auto && filters.includes("invert") && !isBlank(px, w, h) && isLightPage(px, w, h)) filters = filters.filter((f) => f !== "invert");
+  if (!mode.skipAll && filters.length) applyFilters(px, w, h, filters, !!msg.preserveImages && !mode.skipAuto, windowSize);
   pageTouchUp(px, w, h, orig, ft);
   if (!mode.skipLogo) for (const sel of msg.logoSelections || []) whiteoutBox(px, w, h, sel);
   return px;

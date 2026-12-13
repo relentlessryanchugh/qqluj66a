@@ -1,7 +1,8 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
-import { PDFDocument, BlendMode, StandardFonts, rgb } from "../vendor/pdf-lib.esm.min.js";
-import { capViewport, jpegQuality, pickPipeline, placeSlide, renderScale, sheetSize, isMobileDevice } from "./layout.js";
+import { PDFDocument, BlendMode, StandardFonts, degrees, rgb } from "../vendor/pdf-lib.esm.min.js";
+import { isLightPage } from "./filters.js";
+import { capViewport, jpegQuality, marginPt, pickPipeline, placeSlide, renderScale, sheetSize, isMobileDevice } from "./layout.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -13,10 +14,47 @@ const PDFJS_ASSETS = {
 };
 
 // ------------------------------------------------------------------ documents
+/** Why a file could not be opened: "password", "no-pages" or "unreadable" (cause holds the pdf.js error). */
+export class PdfOpenError extends Error {
+  constructor(reason, cause) {
+    super(`PDF could not be opened (${reason})`, { cause });
+    this.name = "PdfOpenError";
+    this.reason = reason;
+  }
+}
+
 export async function openPdf(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const doc = await pdfjs.getDocument({ data: bytes.slice(), ...PDFJS_ASSETS }).promise;
-  return { name: file.name, size: file.size, bytes, doc, pageCount: doc.numPages };
+  const task = pdfjs.getDocument({ data: bytes.slice(), ...PDFJS_ASSETS });
+  let doc;
+  try {
+    doc = await task.promise;
+  } catch (err) {
+    await task.destroy(); // stops the pdf.js worker started for this file
+    throw new PdfOpenError(err?.name === "PasswordException" ? "password" : "unreadable", err);
+  }
+  try {
+    if (doc.numPages === 0) throw new PdfOpenError("no-pages");
+    // every page's displayed size (rotation applied): decks mix widescreen, A4 and rotated pages
+    const pageSizes = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      try {
+        const { width, height } = (await doc.getPage(i)).getViewport({ scale: 1 });
+        pageSizes.push([width, height]);
+      } catch (err) {
+        // one broken page should not reject the file: it keeps a neighbour's size and its thumbnail reports the failure
+        console.warn(`Page ${i} of ${file.name} could not be read`, err);
+        pageSizes.push(null);
+      }
+    }
+    const fallback = pageSizes.find(Boolean);
+    if (!fallback) throw new PdfOpenError("unreadable");
+    for (let i = 0; i < pageSizes.length; i++) pageSizes[i] ??= pageSizes[i - 1] || fallback;
+    return { name: file.name, size: file.size, bytes, doc, pageCount: doc.numPages, pageSizes };
+  } catch (err) {
+    await task.destroy();
+    throw err instanceof PdfOpenError ? err : new PdfOpenError("unreadable", err);
+  }
 }
 
 /** Render one page to an opaque white canvas. Returns { canvas, ctx }. */
@@ -38,30 +76,62 @@ export async function renderPage(source, pageIndex, { scale = 1, width = null, c
 }
 
 // ------------------------------------------------------------------ filter pool
+const abortError = (what = "Cancelled") => new DOMException(what, "AbortError");
+
 export class FilterPool {
   constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1))) {
-    this.workers = Array.from({ length: size }, () => new Worker(new URL("./filter-worker.js", import.meta.url), { type: "module" }));
-    this.idle = [...this.workers];
+    this.size = size;
+    this.workers = new Set();
+    this.idle = [];
+    this.busy = new Map(); // worker -> the job it is running
     this.queue = [];
-    this.pending = new Map();
-    this.nextId = 1;
-    for (const w of this.workers) {
-      w.onmessage = (e) => {
-        const job = this.pending.get(e.data.id);
-        this.pending.delete(e.data.id);
-        this.idle.push(w);
-        this.#pump();
-        if (!job) return;
-        if (e.data.error) job.reject(new Error(e.data.error));
-        else job.resolve(new ImageData(new Uint8ClampedArray(e.data.buffer), job.width, job.height));
-      };
-    }
+    for (let i = 0; i < size; i++) this.#spawn();
   }
-  /** Process ImageData; resolves to a new ImageData. */
-  run(imageData, msg) {
+  #spawn() {
+    const w = new Worker(new URL("./filter-worker.js", import.meta.url), { type: "module" });
+    w.onmessage = (e) => {
+      const job = this.busy.get(w);
+      this.busy.delete(w);
+      this.idle.push(w);
+      this.#pump();
+      if (!job) return;
+      if (e.data.error) job.reject(new Error(e.data.error));
+      else job.resolve(new ImageData(new Uint8ClampedArray(e.data.buffer), job.width, job.height));
+    };
+    w.onerror = (e) => this.#lose(w, new Error(`The image filter crashed${e.message ? `: ${e.message}` : ""}`));
+    w.onmessageerror = () => this.#lose(w, new Error("The image filter returned unreadable data"));
+    this.workers.add(w);
+    this.idle.push(w);
+  }
+  /** A worker died (crash, out of memory, failed to load): fail its job and replace it. */
+  #lose(w, err) {
+    w.terminate();
+    this.workers.delete(w);
+    this.idle = this.idle.filter((x) => x !== w);
+    const job = this.busy.get(w);
+    this.busy.delete(w);
+    // Replace a worker that died on a job. One that died idle (it failed to load) is not
+    // respawned here, or a missing worker script would loop; run() spawns again on demand.
+    if (job) { job.reject(err); this.#spawn(); }
+    if (!this.workers.size) for (const queued of this.queue.splice(0)) queued.reject(err);
+    this.#pump();
+  }
+  /**
+   * Process ImageData; resolves to a new ImageData.
+   * transfer: hand the pixel buffer to the worker instead of copying it (imageData is unusable afterwards).
+   * signal: an aborted job that has not started yet is dropped and rejects with an AbortError.
+   */
+  run(imageData, msg, { transfer = false, signal } = {}) {
     return new Promise((resolve, reject) => {
-      const buffer = imageData.data.buffer.slice(0);
-      this.queue.push({ id: this.nextId++, buffer, width: imageData.width, height: imageData.height, msg, resolve, reject });
+      if (signal?.aborted) { reject(abortError()); return; }
+      const buffer = transfer ? imageData.data.buffer : imageData.data.buffer.slice(0);
+      const job = { buffer, width: imageData.width, height: imageData.height, msg, resolve, reject };
+      signal?.addEventListener("abort", () => {
+        const k = this.queue.indexOf(job);
+        if (k >= 0) { this.queue.splice(k, 1); reject(abortError()); }
+      }, { once: true });
+      if (!this.workers.size) this.#spawn();
+      this.queue.push(job);
       this.#pump();
     });
   }
@@ -69,20 +139,18 @@ export class FilterPool {
     while (this.idle.length && this.queue.length) {
       const job = this.queue.shift();
       const w = this.idle.pop();
-      this.pending.set(job.id, job);
-      w.postMessage({ id: job.id, buffer: job.buffer, width: job.width, height: job.height, msg: job.msg }, [job.buffer]);
+      this.busy.set(w, job);
+      w.postMessage({ buffer: job.buffer, width: job.width, height: job.height, msg: job.msg }, [job.buffer]);
     }
   }
 }
 
 // ------------------------------------------------------------------ export
-const abortError = () => new DOMException("Export cancelled", "AbortError");
-
 function canvasToBytes(canvas, png, quality) {
   return new Promise((resolve, reject) => {
-    canvas.toBlob(async (blob) => {
-      if (!blob) return reject(new Error("Could not encode a page image"));
-      resolve(new Uint8Array(await blob.arrayBuffer()));
+    canvas.toBlob((blob) => {
+      if (!blob) { reject(new Error("Could not encode a page image")); return; }
+      blob.arrayBuffer().then((buf) => resolve(new Uint8Array(buf)), reject);
     }, png ? "image/png" : "image/jpeg", png ? undefined : quality);
   });
 }
@@ -106,107 +174,158 @@ function hasEdit(edit) {
  * Returns { bytes, pipeline, sheets }.
  */
 export async function exportPdf(pages, settings, { pool, onProgress = () => {}, signal } = {}) {
+  const { rows, cols } = settings;
+  if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1) throw new Error(`Invalid layout: ${rows} × ${cols} slides per sheet`);
   const edits = settings.pageEdits || {};
   const anyEdits = pages.some((p) => hasEdit(edits[`${p.source.id}:${p.index}`]));
-  const rotated = await anyRotated(pages);
   let pipeline = pickPipeline(settings.filters, settings.preserve, anyEdits);
-  if (pipeline === "vector" && rotated) pipeline = "raster";
+  let libs = null;
+  if (pipeline === "vector") {
+    libs = await loadVectorSources(pages);
+    if (!libs) pipeline = "raster"; // an encrypted source: pdf-lib cannot decrypt it, pdf.js rendering can
+  }
 
   const out = await PDFDocument.create();
   const sheet = sheetSize(settings.paper, settings.orientation);
-  const per = settings.rows * settings.cols;
-  const geom = { sheet, rows: settings.rows, cols: settings.cols, marginMm: settings.margin, order: settings.order };
+  const per = rows * cols;
+  const geom = { sheet, rows, cols, marginMm: settings.margin, order: settings.order };
   const sheets = Math.ceil(pages.length / per);
 
-  if (pipeline === "vector") {
-    const prepared = new Map();
-    for (let s = 0; s < sheets; s++) {
-      if (signal?.aborted) throw abortError();
-      const page = out.addPage(sheet);
-      const chunk = pages.slice(s * per, s * per + per);
-      for (let k = 0; k < chunk.length; k++) {
-        const { source, index } = chunk[k];
-        let lib = prepared.get(source.id);
-        if (!lib) {
-          lib = await PDFDocument.load(source.bytes, { ignoreEncryption: true });
-          prepared.set(source.id, lib);
-          prepareVectorPages(lib, settings);
-        }
-        const [embedded] = await out.embedPdf(lib, [index]);
-        const pl = placeSlide(k, embedded.width, embedded.height, geom);
-        page.drawPage(embedded, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
-        if (settings.cutLines) drawCutLines(page, pl, geom);
-      }
-      onProgress({ done: Math.min(pages.length, (s + 1) * per), total: pages.length, stage: "Placing pages" });
-    }
-  } else {
-    const scale = renderScale(pages.length, settings.dpi, isMobileDevice());
-    const png = settings.filters.includes("threshold");
-    const q = jpegQuality(settings.dpi);
-    const work = document.createElement("canvas");
-    const encode = document.createElement("canvas");
-    let done = 0;
-    for (let s = 0; s < sheets; s++) {
-      const page = out.addPage(sheet);
-      const chunk = pages.slice(s * per, s * per + per);
-      const images = [];
-      // render sequentially (pdf.js), filter in parallel (workers)
-      const filtered = [];
-      for (const { source, index } of chunk) {
-        if (signal?.aborted) throw abortError();
-        const { ctx, canvas } = await renderPage(source, index, { scale, canvas: work, intent: "print" });
-        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const edit = edits[`${source.id}:${index}`];
-        filtered.push(settings.filters.length || settings.logo || hasEdit(edit) ? pool.run(img, filterMessage(settings, hasEdit(edit) ? edit : null)) : Promise.resolve(img));
-      }
-      for (const job of filtered) {
-        const img = await job;
-        if (signal?.aborted) throw abortError();
-        encode.width = img.width;
-        encode.height = img.height;
-        encode.getContext("2d").putImageData(img, 0, 0);
-        const bytes = await canvasToBytes(encode, png, q);
-        images.push(png ? await out.embedPng(bytes) : await out.embedJpg(bytes));
-        done++;
-        onProgress({ done, total: pages.length, stage: "Processing pages" });
-      }
-      images.forEach((im, k) => {
-        const pl = placeSlide(k, im.width, im.height, geom);
-        page.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
-        if (settings.cutLines) drawCutLines(page, pl, geom);
-      });
-      await new Promise((r) => setTimeout(r, 0));
-    }
-    work.width = work.height = encode.width = encode.height = 0;
-  }
-  if (settings.pageNumbers) await numberSheets(out);
+  if (pipeline === "vector") await placeVector(out, pages, libs, settings, geom, { onProgress, signal });
+  else await placeRaster(out, pages, settings, geom, { pool, onProgress, signal });
+
+  if (settings.pageNumbers) await numberSheets(out, settings.margin);
   onProgress({ done: pages.length, total: pages.length, stage: "Saving PDF" });
   const bytes = await out.save({ useObjectStreams: false });
   return { bytes, pipeline, sheets };
 }
 
-async function anyRotated(pages) {
-  for (const { source, index } of pages) {
-    const p = await source.doc.getPage(index + 1);
-    if (p.rotate % 360 !== 0) return true;
+/** pdf-lib copies of every source used, or null when one of them is encrypted. */
+async function loadVectorSources(pages) {
+  const libs = new Map();
+  for (const { source } of pages) {
+    if (libs.has(source.id)) continue;
+    const lib = await PDFDocument.load(source.bytes, { ignoreEncryption: true });
+    if (lib.isEncrypted) return null;
+    libs.set(source.id, lib);
   }
-  return false;
+  return libs;
 }
 
-function prepareVectorPages(lib, settings) {
+/** Embed the original pages (text stays vector). Invert and logo removal are drawn over each page. */
+async function placeVector(out, pages, libs, settings, geom, { onProgress, signal }) {
+  const per = geom.rows * geom.cols;
   const invert = settings.filters.includes("invert");
-  if (!invert && !settings.logo) return;
-  for (const page of lib.getPages()) {
-    const { width, height } = page.getSize();
-    const { x: ox, y: oy } = page.getMediaBox();
-    if (invert) page.drawRectangle({ x: ox, y: oy, width, height, color: rgb(1, 1, 1), blendMode: BlendMode.Difference });
-    if (settings.logo) {
-      const L = settings.logo;
-      const x = ox + (L.x / 100) * width, w = (L.width / 100) * width, h = (L.height / 100) * height;
-      const y = oy + height - (L.y / 100) * height - h;
-      if (L.shape === "rectangle") page.drawRectangle({ x, y, width: w, height: h, color: rgb(1, 1, 1) });
-      else page.drawEllipse({ x: x + w / 2, y: y + h / 2, xScale: w / 2, yScale: h / 2, color: rgb(1, 1, 1) });
+  let sheetPage = null;
+  for (let n = 0; n < pages.length; n++) {
+    if (signal?.aborted) throw abortError("Export cancelled");
+    const { source, index } = pages[n];
+    const src = libs.get(source.id).getPage(index);
+    const box = visibleBox(src);
+    const rot = pageRotation(src);
+    if (invert && !(await isLightSourcePage(source, index))) {
+      src.drawRectangle({ x: box.x, y: box.y, width: box.width, height: box.height, color: rgb(1, 1, 1), blendMode: BlendMode.Difference });
     }
+    if (settings.logo) drawLogo(src, displayBoxToUser(box, rot, settings.logo), settings.logo.shape);
+    const embedded = await out.embedPage(src, { left: box.x, bottom: box.y, right: box.x + box.width, top: box.y + box.height });
+    const sideways = rot === 90 || rot === 270;
+    const k = n % per;
+    if (k === 0) sheetPage = out.addPage(geom.sheet);
+    const pl = placeSlide(k, sideways ? embedded.height : embedded.width, sideways ? embedded.width : embedded.height, geom);
+    const fit = pl.width / (sideways ? embedded.height : embedded.width);
+    // pdf-lib rotates counter-clockwise about (x, y); /Rotate turns the page clockwise
+    const anchor = { 0: [pl.x, pl.y], 90: [pl.x, pl.y + pl.height], 180: [pl.x + pl.width, pl.y + pl.height], 270: [pl.x + pl.width, pl.y] }[rot];
+    sheetPage.drawPage(embedded, { x: anchor[0], y: anchor[1], width: embedded.width * fit, height: embedded.height * fit, rotate: degrees(-rot) });
+    if (settings.cutLines) drawCutLines(sheetPage, pl, geom);
+    if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
+  }
+}
+
+/** The part of the page a viewer shows: CropBox clipped to MediaBox, as pdf.js renders it. */
+function visibleBox(page) {
+  const norm = (r) => ({ x0: Math.min(r.x, r.x + r.width), y0: Math.min(r.y, r.y + r.height), x1: Math.max(r.x, r.x + r.width), y1: Math.max(r.y, r.y + r.height) });
+  const m = norm(page.getMediaBox()), c = norm(page.getCropBox());
+  const x0 = Math.max(m.x0, c.x0), y0 = Math.max(m.y0, c.y0), x1 = Math.min(m.x1, c.x1), y1 = Math.min(m.y1, c.y1);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : { x: m.x0, y: m.y0, width: m.x1 - m.x0, height: m.y1 - m.y0 };
+}
+
+/** /Rotate normalised to 0, 90, 180 or 270 (pdf.js ignores values that are not multiples of 90). */
+function pageRotation(page) {
+  const a = page.getRotation().angle;
+  return a % 90 === 0 ? ((a % 360) + 360) % 360 : 0;
+}
+
+/** A box given in percent of the page as displayed (rotation applied, origin top-left) in PDF user space. */
+function displayBoxToUser(box, rot, L) {
+  const at = (u, v) => rot === 90 ? [box.x + v * box.width, box.y + u * box.height]
+    : rot === 180 ? [box.x + (1 - u) * box.width, box.y + v * box.height]
+    : rot === 270 ? [box.x + (1 - v) * box.width, box.y + (1 - u) * box.height]
+    : [box.x + u * box.width, box.y + (1 - v) * box.height];
+  const [ax, ay] = at(L.x / 100, L.y / 100), [bx, by] = at((L.x + L.width) / 100, (L.y + L.height) / 100);
+  return { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) };
+}
+
+function drawLogo(page, r, shape) {
+  if (shape === "rectangle") page.drawRectangle({ ...r, color: rgb(1, 1, 1) });
+  else page.drawEllipse({ x: r.x + r.width / 2, y: r.y + r.height / 2, xScale: r.width / 2, yScale: r.height / 2, color: rgb(1, 1, 1) });
+}
+
+/** Smart Invert leaves light pages alone; the vector path decides from a small render of the page. */
+async function isLightSourcePage(source, index) {
+  const { ctx, canvas } = await renderPage(source, index, { width: 160 });
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  canvas.width = canvas.height = 0;
+  return isLightPage(img.data, img.width, img.height);
+}
+
+/**
+ * Render, filter and embed each page as an image. Pages render one at a time (pdf.js) and filter
+ * in parallel (workers), but at most one more than the pool has workers are in flight, so memory stays
+ * at a few page images however many slides share a sheet.
+ */
+async function placeRaster(out, pages, settings, geom, { pool, onProgress, signal }) {
+  const edits = settings.pageEdits || {};
+  const per = geom.rows * geom.cols;
+  const scale = renderScale(pages.length, settings.dpi, isMobileDevice());
+  const png = settings.filters.includes("threshold");
+  const q = jpegQuality(settings.dpi);
+  const work = document.createElement("canvas");
+  const encode = document.createElement("canvas");
+  const inFlight = []; // filtered images, in page order
+  let placed = 0;
+  let sheetPage = null;
+  const placeNext = async () => {
+    const img = await inFlight.shift();
+    if (signal?.aborted) throw abortError("Export cancelled");
+    encode.width = img.width;
+    encode.height = img.height;
+    encode.getContext("2d").putImageData(img, 0, 0);
+    const bytes = await canvasToBytes(encode, png, q);
+    const im = png ? await out.embedPng(bytes) : await out.embedJpg(bytes);
+    const k = placed % per;
+    if (k === 0) sheetPage = out.addPage(geom.sheet);
+    const pl = placeSlide(k, im.width, im.height, geom);
+    sheetPage.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
+    if (settings.cutLines) drawCutLines(sheetPage, pl, geom);
+    placed++;
+    onProgress({ done: placed, total: pages.length, stage: "Processing pages" });
+    if (k === per - 1) await new Promise((r) => setTimeout(r, 0)); // let the page breathe between sheets
+  };
+  try {
+    for (const { source, index } of pages) {
+      if (signal?.aborted) throw abortError("Export cancelled");
+      const { ctx, canvas } = await renderPage(source, index, { scale, canvas: work, intent: "print" });
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const edit = edits[`${source.id}:${index}`];
+      const filter = settings.filters.length || settings.logo || hasEdit(edit);
+      inFlight.push(filter ? pool.run(img, filterMessage(settings, hasEdit(edit) ? edit : null), { transfer: true }) : Promise.resolve(img));
+      if (inFlight.length > pool.size) await placeNext(); // one page past the pool keeps rendering overlapped with filtering
+    }
+    while (inFlight.length) await placeNext();
+  } finally {
+    // after a failure or cancel, wait for jobs still in the workers so their results are released
+    await Promise.allSettled(inFlight.splice(0));
+    work.width = work.height = encode.width = encode.height = 0;
   }
 }
 
@@ -217,13 +336,16 @@ function drawCutLines(page, pl, geom) {
   if (pl.col < geom.cols - 1) page.drawLine({ start: { x: cell.x + cell.w, y: cell.y }, end: { x: cell.x + cell.w, y: cell.y + cell.h }, thickness: 0.4, color: grey, dashArray: [3, 3] });
 }
 
-async function numberSheets(doc) {
+/** "n / total" centred in the bottom margin, sized to fit it, so it never touches a slide. */
+async function numberSheets(doc, marginMm) {
   const font = await doc.embedFont(StandardFonts.Helvetica);
+  const m = marginPt(marginMm);
+  const size = Math.min(8, m * 0.75);
+  const y = (m - font.heightAtSize(size, { descender: false })) / 2;
   const pages = doc.getPages();
   pages.forEach((p, i) => {
     const text = `${i + 1} / ${pages.length}`;
-    const size = 8;
     const { width } = p.getSize();
-    p.drawText(text, { x: (width - font.widthOfTextAtSize(text, size)) / 2, y: 4, size, font, color: rgb(0.45, 0.45, 0.5) });
+    p.drawText(text, { x: (width - font.widthOfTextAtSize(text, size)) / 2, y, size, font, color: rgb(0.45, 0.45, 0.5) });
   });
 }

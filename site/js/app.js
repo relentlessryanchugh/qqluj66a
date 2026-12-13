@@ -1,9 +1,10 @@
-import { FilterPool, exportPdf, openPdf, renderPage } from "./engine.js";
+import { FilterPool, PdfOpenError, exportPdf, openPdf, renderPage } from "./engine.js";
 import { INK_WINDOW } from "./filters.js";
-import { LAYOUTS, PRESETS, isMobileDevice, placeSlide, presetFor, renderScale, sheetSize } from "./layout.js";
+import { LAYOUTS, PAPER, PRESETS, isMobileDevice, marginPt, placeSlide, presetFor, renderScale, sheetSize } from "./layout.js";
 
 const $ = (sel) => document.querySelector(sel);
 const STORE_KEY = "settings.v1";
+const FILTER_ORDER = ["invert", "posterize", "grayscale", "threshold"];
 const DEFAULTS = {
   filters: [...PRESETS.color.filters], preserve: true, ink: "fine",
   paper: "a4", layout: "1", rows: 1, cols: 1, orientation: "landscape", margin: 5, order: "horizontal",
@@ -19,13 +20,49 @@ let exportAbort = null;
 
 // ------------------------------------------------------------------ settings
 function loadSettings() {
+  let saved = {};
   try {
-    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
-    return { ...DEFAULTS, ...saved, filters: Array.isArray(saved.filters) ? saved.filters : [...DEFAULTS.filters] };
-  } catch { return { ...DEFAULTS }; }
+    saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+  } catch (err) {
+    console.warn("Saved settings could not be read; using defaults.", err);
+  }
+  return sanitizeSettings(saved);
+}
+
+/** Saved settings come from storage anyone can edit: keep each valid value, default the rest. */
+function sanitizeSettings(saved) {
+  const s = saved && typeof saved === "object" ? saved : {};
+  const oneOf = (v, allowed) => (allowed.includes(v) ? v : undefined);
+  const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : undefined);
+  const num = (v, lo, hi) => (typeof v === "number" && v >= lo && v <= hi ? v : undefined);
+  const bool = (v) => (typeof v === "boolean" ? v : undefined);
+  const clean = {
+    filters: Array.isArray(s.filters) && s.filters.every((f) => FILTER_ORDER.includes(f)) ? FILTER_ORDER.filter((f) => s.filters.includes(f)) : undefined,
+    preserve: bool(s.preserve),
+    ink: oneOf(s.ink, Object.keys(INK_WINDOW)),
+    paper: oneOf(s.paper, Object.keys(PAPER)),
+    layout: oneOf(s.layout, [...LAYOUTS.map((l) => l.id), "custom"]),
+    rows: int(s.rows, 1, 8),
+    cols: int(s.cols, 1, 8),
+    orientation: oneOf(s.orientation, ["portrait", "landscape"]),
+    margin: num(s.margin, 2.5, 10),
+    order: oneOf(s.order, ["horizontal", "vertical"]),
+    dpi: num(s.dpi, 100, 300),
+    cutLines: bool(s.cutLines),
+    pageNumbers: bool(s.pageNumbers),
+  };
+  // a grid is only kept whole: one bad dimension resets the layout
+  if (clean.rows === undefined || clean.cols === undefined) clean.rows = clean.cols = clean.layout = clean.orientation = undefined;
+  const out = { ...DEFAULTS, filters: [...DEFAULTS.filters] };
+  for (const [k, v] of Object.entries(clean)) if (v !== undefined) out[k] = v;
+  return out;
 }
 function saveSettings() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state.settings)); } catch { /* private mode */ }
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state.settings));
+  } catch (err) {
+    console.warn("Settings could not be saved (storage unavailable or full).", err);
+  }
 }
 function update(patch, { preview = true, presets = false } = {}) {
   Object.assign(state.settings, patch);
@@ -43,6 +80,8 @@ function showLoadError(text) {
   el.hidden = !text;
 }
 
+const OPEN_FAILURES = { password: "password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened" };
+
 async function addFiles(fileList) {
   const files = [...fileList].filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
   if (!files.length) { showLoadError("Please choose PDF files."); return; }
@@ -53,14 +92,12 @@ async function addFiles(fileList) {
     try {
       const src = await openPdf(file);
       src.id = state.nextId++;
-      const first = await src.doc.getPage(1);
-      const vp = first.getViewport({ scale: 1 });
-      src.aspect = vp.width / vp.height;
-      src.pageSize = [vp.width, vp.height];
       state.sources.push(src);
-      for (let i = 0; i < src.pageCount; i++) state.pages.push({ source: src, index: i, include: true, key: `${src.id}:${i}` });
+      for (let i = 0; i < src.pageCount; i++) state.pages.push({ source: src, index: i, size: src.pageSizes[i], include: true, key: `${src.id}:${i}` });
     } catch (err) {
-      failures.push(`${file.name}: ${/password/i.test(err?.message || "") ? "password-protected" : "couldn't be opened"}`);
+      const reason = err instanceof PdfOpenError ? err.reason : "unreadable";
+      if (reason === "unreadable") console.error(`${file.name} could not be opened`, err);
+      failures.push(`${file.name}: ${OPEN_FAILURES[reason]}`);
     }
   }
   document.body.style.cursor = "";
@@ -69,9 +106,21 @@ async function addFiles(fileList) {
 }
 
 function removeSource(id) {
+  const src = state.sources.find((s) => s.id === id);
+  if (!src) return;
   const keepCurrent = state.pages[state.current]?.key;
-  state.sources = state.sources.filter((s) => s.id !== id);
-  state.pages = state.pages.filter((p) => p.source.id !== id);
+  state.sources = state.sources.filter((s) => s !== src);
+  // release everything held for the file: thumbnails, page edits, the cached preview and pdf.js's copy
+  for (const p of state.pages) {
+    if (p.source !== src) continue;
+    const canvas = thumbCanvases.get(p.key);
+    if (canvas) canvas.width = canvas.height = 0;
+    thumbCanvases.delete(p.key);
+    delete state.pageEdits[p.key];
+    if (baseCache.key === p.key) Object.assign(baseCache, { key: null, width: 0, img: null });
+  }
+  state.pages = state.pages.filter((p) => p.source !== src);
+  src.doc.loadingTask.destroy().catch((err) => console.error(`Closing ${src.name} failed`, err));
   if (!state.pages.length) { location.reload(); return; }
   state.current = Math.max(0, state.pages.findIndex((p) => p.key === keepCurrent));
   renderFiles();
@@ -127,13 +176,24 @@ const thumbObserver = new IntersectionObserver((entries) => {
     const canvas = e.target.querySelector("canvas");
     if (!page || canvas.dataset.done) continue;
     canvas.dataset.done = "1";
-    thumbQueue = thumbQueue.then(() => renderPage(page.source, page.index, { width: 220, canvas })).catch(() => {});
+    thumbQueue = thumbQueue.then(() => renderPage(page.source, page.index, { width: 220, canvas })).then(() => {}, (err) => {
+      if (!state.pages.includes(page)) return; // its file was removed while the thumbnail waited
+      console.error(`Thumbnail of page ${page.index + 1} of ${page.source.name} failed`, err);
+      canvas.dataset.failed = "1";
+      const li = document.querySelector(`.thumb[data-key="${page.key}"]`);
+      li?.classList.add("failed");
+      li?.setAttribute("title", "This page could not be previewed");
+    });
   }
 }, { root: null, rootMargin: "200px" });
 
 let dragKey = null;
+const clearDropMarks = () => document.querySelectorAll(".drop-before, .drop-after").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+/** Dropping on the right half of a thumbnail puts the page after it (so the last slot is reachable). */
+const dropsAfter = (ev, li) => { const r = li.getBoundingClientRect(); return ev.clientX > r.left + r.width / 2; };
 function renderThumbs() {
   const ol = $("#thumbs");
+  thumbObserver.disconnect(); // the old list items are about to be replaced
   const items = state.pages.map((p, i) => {
     const li = document.createElement("li");
     li.className = "thumb";
@@ -141,9 +201,10 @@ function renderThumbs() {
     li.draggable = true;
     li.classList.toggle("off", !p.include);
     li.classList.toggle("current", i === state.current);
-    li.style.setProperty("--ar", String(p.source.aspect || 16 / 9));
+    li.style.setProperty("--ar", String(p.size[0] / p.size[1]));
     let canvas = thumbCanvases.get(p.key);
     if (!canvas) { canvas = document.createElement("canvas"); thumbCanvases.set(p.key, canvas); }
+    if (canvas.dataset.failed) { li.classList.add("failed"); li.title = "This page could not be previewed"; }
     const num = document.createElement("span");
     num.className = "num";
     num.textContent = String(i + 1);
@@ -156,9 +217,9 @@ function renderThumbs() {
     li.append(canvas, num, box);
     li.onclick = () => selectPage(state.pages.indexOf(p));
     li.ondragstart = (ev) => { dragKey = p.key; li.classList.add("dragging"); ev.dataTransfer.effectAllowed = "move"; };
-    li.ondragend = () => { dragKey = null; li.classList.remove("dragging"); ol.querySelectorAll(".drop-before").forEach((n) => n.classList.remove("drop-before")); };
-    li.ondragover = (ev) => { if (!dragKey || dragKey === p.key) return; ev.preventDefault(); ol.querySelectorAll(".drop-before").forEach((n) => n.classList.remove("drop-before")); li.classList.add("drop-before"); };
-    li.ondrop = (ev) => { ev.preventDefault(); movePage(dragKey, p.key); };
+    li.ondragend = () => { dragKey = null; li.classList.remove("dragging"); clearDropMarks(); };
+    li.ondragover = (ev) => { if (!dragKey || dragKey === p.key) return; ev.preventDefault(); clearDropMarks(); li.classList.add(dropsAfter(ev, li) ? "drop-after" : "drop-before"); };
+    li.ondrop = (ev) => { ev.preventDefault(); movePage(dragKey, p.key, dropsAfter(ev, li)); };
     if (!canvas.dataset.done) thumbObserver.observe(li);
     return li;
   });
@@ -166,27 +227,37 @@ function renderThumbs() {
   updateCount();
 }
 
-function movePage(fromKey, beforeKey) {
-  if (!fromKey || fromKey === beforeKey) return;
+function movePage(fromKey, targetKey, after = false) {
+  if (!fromKey || fromKey === targetKey) return;
   const currentKey = state.pages[state.current]?.key;
   const from = state.pages.findIndex((p) => p.key === fromKey);
   const [moved] = state.pages.splice(from, 1);
-  const to = state.pages.findIndex((p) => p.key === beforeKey);
-  state.pages.splice(to, 0, moved);
+  const to = state.pages.findIndex((p) => p.key === targetKey);
+  state.pages.splice(after ? to + 1 : to, 0, moved);
   state.current = state.pages.findIndex((p) => p.key === currentKey);
   renderThumbs();
   updatePageLabel();
 }
 
 function applyRange(text) {
+  const input = $("#range-input");
+  const total = state.pages.length;
+  input.setCustomValidity("");
+  if (!text.trim()) return;
   const wanted = new Set();
   for (const part of text.split(",")) {
     const m = part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
     if (!m) continue;
     const a = +m[1], b = m[2] ? +m[2] : a;
-    for (let n = Math.min(a, b); n <= Math.max(a, b); n++) wanted.add(n);
+    // only the part of a range that exists is walked, so "1-60000000" costs as much as "1-<pages>"
+    const lo = Math.max(1, Math.min(a, b)), hi = Math.min(total, Math.max(a, b));
+    for (let n = lo; n <= hi; n++) wanted.add(n);
   }
-  if (!wanted.size) return;
+  if (!wanted.size) {
+    input.setCustomValidity(`No pages match. Use page numbers from 1 to ${total}, like 1-5, 8.`);
+    input.reportValidity();
+    return;
+  }
   state.pages.forEach((p, i) => { p.include = wanted.has(i + 1); });
   renderThumbs();
   drawSheetPreview();
@@ -200,7 +271,7 @@ function pageEdit(page) {
 
 function filterMessage(page, filters, renderWidth) {
   const s = state.settings;
-  const exportWidth = page.source.pageSize[0] * renderScale(state.pages.length, s.dpi, isMobileDevice());
+  const exportWidth = page.size[0] * renderScale(state.pages.length, s.dpi, isMobileDevice());
   const ink = INK_WINDOW[s.ink] || 34;
   return {
     filters,
@@ -225,7 +296,7 @@ async function baseImage(page, width) {
   return img;
 }
 
-let previewToken = 0;
+let previewAbort = null;
 let previewTimer = 0;
 function schedulePreview() {
   clearTimeout(previewTimer);
@@ -233,7 +304,8 @@ function schedulePreview() {
 }
 
 async function updatePreview() {
-  const token = ++previewToken;
+  previewAbort?.abort(); // a newer preview replaces this one: drop its queued filter job
+  const ctl = previewAbort = new AbortController();
   const page = state.pages[state.current];
   if (!page) return;
   $("#preview-busy").hidden = false;
@@ -241,21 +313,21 @@ async function updatePreview() {
     const wrap = $("#canvas-wrap");
     const width = Math.max(480, Math.min(1800, Math.round((wrap.clientWidth - 40) * (window.devicePixelRatio || 1))));
     let img = await baseImage(page, width);
-    if (token !== previewToken) return;
+    if (ctl.signal.aborted) return;
     if (!state.compare) {
       const msg = filterMessage(page, state.settings.filters, img.width);
-      if (needsWork(msg)) img = await pool.run(img, msg);
+      if (needsWork(msg)) img = await pool.run(img, msg, { signal: ctl.signal });
     }
-    if (token !== previewToken) return;
+    if (ctl.signal.aborted) return;
     const canvas = $("#preview");
     canvas.width = img.width;
     canvas.height = img.height;
     canvas.getContext("2d").putImageData(img, 0, 0);
     fitPreview();
   } catch (err) {
-    console.error(err);
+    if (err?.name !== "AbortError") console.error(err);
   } finally {
-    if (token === previewToken) $("#preview-busy").hidden = true;
+    if (!ctl.signal.aborted) $("#preview-busy").hidden = true;
   }
 }
 
@@ -288,7 +360,7 @@ function updatePageLabel() {
 }
 
 // ------------------------------------------------------------------ presets
-let presetToken = 0;
+let presetAbort = null;
 function renderPresetCards() {
   const wrap = $("#presets");
   wrap.replaceChildren(...Object.entries(PRESETS).map(([id, p]) => {
@@ -308,22 +380,27 @@ function renderPresetCards() {
 }
 
 async function refreshPresetThumbs() {
-  const token = ++presetToken;
+  presetAbort?.abort();
+  const ctl = presetAbort = new AbortController();
   const page = state.pages[state.current];
   if (!page || !pool) return;
-  const { ctx, canvas } = await renderPage(page.source, page.index, { width: 360 });
-  if (token !== presetToken) return;
-  const base = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  await Promise.all(Object.entries(PRESETS).map(async ([id, p]) => {
-    const msg = filterMessage(page, p.filters, base.width);
-    const img = needsWork(msg) ? await pool.run(base, msg) : base;
-    if (token !== presetToken) return;
-    const c = document.querySelector(`.preset[data-preset="${id}"] canvas`);
-    c.width = img.width;
-    c.height = img.height;
-    c.style.setProperty("--ar", String(img.width / img.height));
-    c.getContext("2d").putImageData(img, 0, 0);
-  }));
+  try {
+    const { ctx, canvas } = await renderPage(page.source, page.index, { width: 360 });
+    if (ctl.signal.aborted) return;
+    const base = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    await Promise.all(Object.entries(PRESETS).map(async ([id, p]) => {
+      const msg = filterMessage(page, p.filters, base.width);
+      const img = needsWork(msg) ? await pool.run(base, msg, { signal: ctl.signal }) : base;
+      if (ctl.signal.aborted) return;
+      const c = document.querySelector(`.preset[data-preset="${id}"] canvas`);
+      c.width = img.width;
+      c.height = img.height;
+      c.style.setProperty("--ar", String(img.width / img.height));
+      c.getContext("2d").putImageData(img, 0, 0);
+    }));
+  } catch (err) {
+    if (err?.name !== "AbortError") console.error(err);
+  }
 }
 
 // ------------------------------------------------------------------ controls
@@ -386,6 +463,7 @@ function bindControls() {
   $("#select-all").onclick = () => { state.pages.forEach((p) => { p.include = true; }); renderThumbs(); drawSheetPreview(); };
   $("#select-none").onclick = () => { state.pages.forEach((p) => { p.include = false; }); renderThumbs(); drawSheetPreview(); };
   $("#range-input").onchange = (e) => applyRange(e.target.value);
+  $("#range-input").oninput = (e) => e.target.setCustomValidity("");
 
   const cmp = $("#compare-btn");
   cmp.onclick = () => { state.compare = !state.compare; cmp.setAttribute("aria-pressed", String(state.compare)); cmp.textContent = state.compare ? "Show result" : "Show original"; schedulePreview(); };
@@ -467,6 +545,7 @@ function positionLogoBox() {
 function bindLogoDrawing() {
   const canvas = $("#preview");
   let start = null;
+  let before = null; // the box before this drag, restored if the system cancels the gesture
   const pct = (ev) => {
     const r = canvas.getBoundingClientRect();
     return { x: Math.min(100, Math.max(0, ((ev.clientX - r.left) / r.width) * 100)), y: Math.min(100, Math.max(0, ((ev.clientY - r.top) / r.height) * 100)) };
@@ -474,6 +553,7 @@ function bindLogoDrawing() {
   canvas.addEventListener("pointerdown", (ev) => {
     if (!state.logoMode) return;
     start = pct(ev);
+    before = state.logo;
     canvas.setPointerCapture(ev.pointerId);
   });
   canvas.addEventListener("pointermove", (ev) => {
@@ -490,6 +570,13 @@ function bindLogoDrawing() {
     schedulePreview();
     refreshPresetThumbs();
   });
+  // a scroll, system gesture or second finger interrupts the drag: end it and keep the previous box
+  canvas.addEventListener("pointercancel", () => {
+    if (!start) return;
+    start = null;
+    state.logo = before;
+    positionLogoBox();
+  });
 }
 
 // ------------------------------------------------------------------ sheet preview
@@ -498,20 +585,22 @@ function drawSheetPreview() {
   const svg = $("#sheet-svg");
   const sheet = sheetSize(s.paper, s.orientation);
   const included = state.pages.filter((p) => p.include);
-  const aspect = (included[0] || state.pages[0])?.source.aspect || 16 / 9;
+  const first = (included[0] || state.pages[0])?.size;
+  const aspect = first ? first[0] / first[1] : 16 / 9;
   const per = s.rows * s.cols;
   const geom = { sheet, rows: s.rows, cols: s.cols, marginMm: s.margin, order: s.order };
   const [W, H] = sheet;
   const ns = "http://www.w3.org/2000/svg";
   const el = (tag, attrs) => { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
   svg.setAttribute("viewBox", `-6 -6 ${W + 12} ${H + 12}`);
-  const nodes = [el("rect", { x: 0, y: 0, width: W, height: H, fill: "#fff", stroke: "#c9ccd6", "stroke-width": 2, rx: 3 })];
-  const m = Math.min(10, Math.max(2.5, s.margin)) * 2.83464567;
-  nodes.push(el("rect", { x: m, y: m, width: W - 2 * m, height: H - 2 * m, fill: "none", stroke: "#ff5a36", "stroke-dasharray": "6 5", "stroke-width": 1.2, opacity: 0.6 }));
+  // colours come from the theme (css/app.css .sheet-*)
+  const nodes = [el("rect", { class: "sheet-paper", x: 0, y: 0, width: W, height: H, "stroke-width": 2, rx: 3 })];
+  const m = marginPt(s.margin);
+  nodes.push(el("rect", { class: "sheet-margin", x: m, y: m, width: W - 2 * m, height: H - 2 * m, "stroke-dasharray": "6 5", "stroke-width": 1.2 }));
   for (let k = 0; k < per; k++) {
     const pl = placeSlide(k, aspect * 100, 100, geom);
-    nodes.push(el("rect", { x: pl.x, y: H - pl.y - pl.height, width: pl.width, height: pl.height, fill: "#e9ebf2", stroke: "#9aa0b4", "stroke-width": 1.2 }));
-    const t = el("text", { x: pl.x + pl.width / 2, y: H - pl.y - pl.height / 2 + 9, "text-anchor": "middle", "font-size": Math.min(28, pl.height / 3), fill: "#6b7080", "font-family": "system-ui" });
+    nodes.push(el("rect", { class: "sheet-slot", x: pl.x, y: H - pl.y - pl.height, width: pl.width, height: pl.height, "stroke-width": 1.2 }));
+    const t = el("text", { class: "sheet-num", x: pl.x + pl.width / 2, y: H - pl.y - pl.height / 2 + 9, "text-anchor": "middle", "font-size": Math.min(28, pl.height / 3), "font-family": "system-ui" });
     t.textContent = String(k + 1);
     nodes.push(t);
   }
