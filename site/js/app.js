@@ -5,8 +5,15 @@ import { LAYOUTS, PAPER, PRESETS, isMobileDevice, marginPt, placeSlide, presetFo
 const $ = (sel) => document.querySelector(sel);
 const STORE_KEY = "settings.v1";
 const FILTER_ORDER = ["invert", "posterize", "grayscale", "threshold"];
+const STYLE_FILTERS = FILTER_ORDER.filter((f) => f !== "invert");
+const INVERT_MODES = ["auto", "off", "all"];
+const INVERT_HINTS = {
+  auto: "Only dark pages are flipped to white. Pages that are already white stay as they are.",
+  off: "Nothing is inverted. Best for PDFs that are already white: pick Grayscale or Black & White to save ink.",
+  all: "Every page is inverted, light ones too.",
+};
 const DEFAULTS = {
-  filters: [...PRESETS.color.filters], preserve: true, ink: "fine",
+  filters: [...PRESETS.color.filters], invert: "auto", preserve: true, ink: "fine",
   paper: "a4", layout: "1", rows: 1, cols: 1, orientation: "landscape", margin: 5, order: "horizontal",
   dpi: 200, cutLines: false, pageNumbers: false,
 };
@@ -37,7 +44,9 @@ function sanitizeSettings(saved) {
   const num = (v, lo, hi) => (typeof v === "number" && v >= lo && v <= hi ? v : undefined);
   const bool = (v) => (typeof v === "boolean" ? v : undefined);
   const clean = {
-    filters: Array.isArray(s.filters) && s.filters.every((f) => FILTER_ORDER.includes(f)) ? FILTER_ORDER.filter((f) => s.filters.includes(f)) : undefined,
+    filters: Array.isArray(s.filters) && s.filters.every((f) => FILTER_ORDER.includes(f)) ? STYLE_FILTERS.filter((f) => s.filters.includes(f)) : undefined,
+    // older saves kept invert inside filters
+    invert: oneOf(s.invert, INVERT_MODES) ?? (Array.isArray(s.filters) ? (s.filters.includes("invert") ? "auto" : "off") : undefined),
     preserve: bool(s.preserve),
     ink: oneOf(s.ink, Object.keys(INK_WINDOW)),
     paper: oneOf(s.paper, Object.keys(PAPER)),
@@ -269,12 +278,18 @@ function pageEdit(page) {
   return e && ((e.invertMode && e.invertMode !== "auto") || e.brightnessOffset || e.contrastOffset) ? e : null;
 }
 
+/** Style filters plus invert, as the pipeline expects them. */
+function withInvert(filters, s = state.settings) {
+  return s.invert === "off" ? filters.filter((f) => f !== "invert") : FILTER_ORDER.filter((f) => f === "invert" || filters.includes(f));
+}
+
 function filterMessage(page, filters, renderWidth) {
   const s = state.settings;
   const exportWidth = page.size[0] * renderScale(state.pages.length, s.dpi, isMobileDevice());
   const ink = INK_WINDOW[s.ink] || 34;
   return {
-    filters,
+    filters: withInvert(filters),
+    invertAll: s.invert === "all",
     preserveImages: s.preserve,
     inkWeight: s.ink,
     windowSize: Math.max(6, Math.round((ink * renderWidth) / exportWidth)),
@@ -410,7 +425,9 @@ function syncControls() {
   document.querySelectorAll(".preset").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.preset === preset)));
   document.querySelectorAll("[data-filter]").forEach((cb) => { cb.checked = s.filters.includes(cb.dataset.filter); });
   $("#preserve").checked = s.preserve;
-  $("#preserve").disabled = !s.filters.includes("invert");
+  $("#preserve").disabled = s.invert === "off";
+  document.querySelectorAll("#invert-seg [data-invert]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.invert === s.invert)));
+  $("#invert-hint").textContent = INVERT_HINTS[s.invert];
   document.querySelectorAll("#ink-seg [data-ink]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ink === s.ink)));
   $("#ink-seg").classList.toggle("disabled", !s.filters.includes("threshold"));
   document.querySelectorAll("#layout-chips .chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.layout === s.layout)));
@@ -442,9 +459,10 @@ function bindControls() {
     cb.onchange = () => {
       const f = new Set(state.settings.filters);
       cb.checked ? f.add(cb.dataset.filter) : f.delete(cb.dataset.filter);
-      update({ filters: ["invert", "posterize", "grayscale", "threshold"].filter((x) => f.has(x)) });
+      update({ filters: STYLE_FILTERS.filter((x) => f.has(x)) });
     };
   });
+  document.querySelectorAll("#invert-seg [data-invert]").forEach((b) => { b.onclick = () => update({ invert: b.dataset.invert }); });
   $("#preserve").onchange = (e) => update({ preserve: e.target.checked }, { presets: true });
   document.querySelectorAll("#ink-seg [data-ink]").forEach((b) => { b.onclick = () => update({ ink: b.dataset.ink }, { presets: true }); });
   const clampInt = (v) => Math.min(8, Math.max(1, Math.round(Number(v) || 1)));
@@ -636,7 +654,7 @@ async function doExport() {
   exportAbort = new AbortController();
   const started = performance.now();
   try {
-    const { bytes, pipeline, sheets } = await exportPdf(pages, { ...state.settings, logo: state.logo, pageEdits: state.pageEdits }, {
+    const { bytes, pipeline, sheets } = await exportPdf(pages, { ...state.settings, filters: withInvert(state.settings.filters), invertAll: state.settings.invert === "all", logo: state.logo, pageEdits: state.pageEdits }, {
       pool, signal: exportAbort.signal,
       onProgress: ({ done, total, stage }) => {
         $("#progress-bar").style.width = `${Math.round((done / total) * 100)}%`;

@@ -413,7 +413,7 @@ export function processPage(px, w, h, msg) {
   // "auto" Smart Invert only flips dark pages; an already-light page keeps its background
   // (blank pages still go through applyFilters, which turns them pure white).
   let filters = mode.filters;
-  if (mode.auto && filters.includes("invert") && !isBlank(px, w, h) && isLightPage(px, w, h)) filters = filters.filter((f) => f !== "invert");
+  if (mode.auto && !msg.invertAll && filters.includes("invert") && !isBlank(px, w, h) && isLightPage(px, w, h)) filters = filters.filter((f) => f !== "invert");
   if (!mode.skipAll && filters.length) applyFilters(px, w, h, filters, !!msg.preserveImages && !mode.skipAuto, windowSize);
   pageTouchUp(px, w, h, orig, ft);
   if (!mode.skipLogo) for (const sel of msg.logoSelections || []) whiteoutBox(px, w, h, sel);

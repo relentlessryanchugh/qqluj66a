@@ -1,6 +1,6 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
-import { PDFDocument, BlendMode, StandardFonts, degrees, rgb } from "../vendor/pdf-lib.esm.min.js";
+import { PDFArray, PDFDocument, PDFName, BlendMode, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
 import { isLightPage } from "./filters.js";
 import { capViewport, jpegQuality, marginPt, pickPipeline, placeSlide, renderScale, sheetSize, isMobileDevice } from "./layout.js";
 
@@ -158,6 +158,7 @@ function canvasToBytes(canvas, png, quality) {
 function filterMessage(settings, pageEdit) {
   return {
     filters: settings.filters,
+    invertAll: !!settings.invertAll,
     preserveImages: settings.preserve,
     inkWeight: settings.ink,
     logoSelections: settings.logo ? [settings.logo] : [],
@@ -223,7 +224,8 @@ async function placeVector(out, pages, libs, settings, geom, { onProgress, signa
     const src = libs.get(source.id).getPage(index);
     const box = visibleBox(src);
     const rot = pageRotation(src);
-    if (invert && !(await isLightSourcePage(source, index))) {
+    if (invert && (settings.invertAll || !(await isLightSourcePage(source, index)))) {
+      whiteUnderlay(libs.get(source.id), src, box);
       src.drawRectangle({ x: box.x, y: box.y, width: box.width, height: box.height, color: rgb(1, 1, 1), blendMode: BlendMode.Difference });
     }
     if (settings.logo) drawLogo(src, displayBoxToUser(box, rot, settings.logo), settings.logo.shape);
@@ -263,6 +265,16 @@ function displayBoxToUser(box, rot, L) {
     : [box.x + u * box.width, box.y + (1 - v) * box.height];
   const [ax, ay] = at(L.x / 100, L.y / 100), [bx, by] = at((L.x + L.width) / 100, (L.y + L.height) / 100);
   return { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) };
+}
+
+/** Paint the page white underneath its content, so the Difference blend has a backdrop on pages that never paint one. */
+function whiteUnderlay(doc, page, box) {
+  const ops = [pushGraphicsState(), setFillingRgbColor(1, 1, 1), rectangle(box.x, box.y, box.width, box.height), fill(), popGraphicsState()];
+  const ref = doc.context.register(doc.context.contentStream(ops));
+  page.node.normalize();
+  const contents = page.node.lookup(PDFName.of("Contents"));
+  if (contents instanceof PDFArray) contents.insert(0, ref);
+  else page.node.set(PDFName.of("Contents"), doc.context.obj([ref, page.node.get(PDFName.of("Contents"))].filter(Boolean)));
 }
 
 function drawLogo(page, r, shape) {

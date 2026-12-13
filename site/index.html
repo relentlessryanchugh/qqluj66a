@@ -116,7 +116,7 @@
       <!-- grid:end -->
       <h2 class="section-title">What HipedUp does</h2>
       <ul class="features">
-        <li><h3>Smart invert</h3><p>Black backgrounds turn white and light text turns dark. White diagram boxes are detected and left alone.</p></li>
+        <li><h3>Smart invert</h3><p>Black backgrounds turn white and light text turns dark. Pages that are already white are left as they are, and you can switch inverting off for white PDFs and still save ink with Grayscale or Black &amp; White.</p></li>
         <li><h3>Clear background</h3><p>Grey haze and faint clutter wash out to clean paper. Coloured pen and highlighter ink is deepened so it still prints.</p></li>
         <li><h3>Black &amp; White</h3><p>Crisp, toner-friendly output from adaptive thresholding. Choose fine, standard or bold ink.</p></li>
         <li><h3>Up to 8 per page</h3><p>A4 or Letter, portrait or landscape, margins from 2.5 to 10 mm, and optional cut lines and page numbers.</p></li>
@@ -201,11 +201,17 @@
 
       <aside class="panel settings" aria-label="Settings">
         <h2>Style</h2>
+        <div class="seg invert-seg" id="invert-seg" role="radiogroup" aria-label="Invert pages">
+          <span class="seg-label">Invert</span>
+          <button type="button" data-invert="auto" role="radio">Dark pages only</button>
+          <button type="button" data-invert="off" role="radio">Off</button>
+          <button type="button" data-invert="all" role="radio">All pages</button>
+        </div>
+        <p class="invert-hint" id="invert-hint"></p>
         <div class="presets" id="presets"></div>
 
         <details class="group" open>
           <summary>Fine-tune</summary>
-          <label class="toggle"><input type="checkbox" data-filter="invert"><span>Smart invert</span><small>Dark backgrounds turn white</small></label>
           <label class="toggle"><input type="checkbox" data-filter="posterize"><span>Clear background</span><small>Clean paper, deeper ink</small></label>
           <label class="toggle"><input type="checkbox" data-filter="grayscale"><span>Grayscale</span><small>No colour ink used</small></label>
           <label class="toggle"><input type="checkbox" data-filter="threshold"><span>Black &amp; White</span><small>Pure black text, least toner</small></label>

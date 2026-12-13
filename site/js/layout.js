@@ -78,10 +78,10 @@ export function pickPipeline(filters, preserve, hasPageEdits) {
 }
 
 export const PRESETS = {
-  original: { label: "Original", filters: [] },
-  color: { label: "Color", filters: ["invert", "posterize"] },
-  grayscale: { label: "Grayscale", filters: ["invert", "posterize", "grayscale"] },
-  bw: { label: "Black & White", filters: ["invert", "posterize", "grayscale", "threshold"] },
+  original: { label: "Original colours", filters: [] },
+  color: { label: "Color", filters: ["posterize"] },
+  grayscale: { label: "Grayscale", filters: ["posterize", "grayscale"] },
+  bw: { label: "Black & White", filters: ["posterize", "grayscale", "threshold"] },
 };
 
 export function presetFor(filters) {
