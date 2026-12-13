@@ -1,25 +1,34 @@
+@font-face { font-family: "Space Grotesk"; src: url(../fonts/space-grotesk.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: "Inter"; src: url(../fonts/inter.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+/* brand kit: Hype Ink #0E0E12, Volt Lime #C6FF3D (logo, highlights, dark surfaces only), Code Violet #7C5CFF (links, tech details), Paper #F6F6F1 */
 :root {
-  --ink: #14161f;
-  --ink-2: #3b3f4f;
-  --muted: #6b7080;
-  --line: #e4e6ee;
-  --bg: #f6f7fb;
+  --hype-ink: #0E0E12;
+  --lime: #C6FF3D;
+  --violet: #7C5CFF;
+  --paper: #F6F6F1;
+  --ink: #0E0E12;
+  --ink-2: #3a3b44;
+  --muted: #6b6c76;
+  --line: #e4e4dc;
+  --bg: #F6F6F1;
   --card: #ffffff;
-  --accent: #ff5a36;
-  --accent-2: #ff8a3d;
-  --accent-soft: #fff1ec;
+  --accent: #7C5CFF;
+  --accent-2: #7C5CFF;
+  --accent-soft: #efebff;
+  --cta-bg: #0E0E12;
+  --cta-fg: #C6FF3D;
   --ok: #1a9f6b;
   --radius: 14px;
   --shadow: 0 1px 2px rgba(20, 22, 31, .06), 0 8px 24px rgba(20, 22, 31, .06);
   color-scheme: light;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   color: var(--ink);
   background: var(--bg);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --ink: #eceef5; --ink-2: #c5c8d4; --muted: #9a9fb0; --line: #2a2d3a; --bg: #0f1117; --card: #171a23;
-    --accent-soft: #2a1a15; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3);
+    --ink: #F6F6F1; --ink-2: #c9cac2; --muted: #9a9ba3; --line: #2a2b33; --bg: #0E0E12; --card: #17171d;
+    --accent: #C6FF3D; --accent-2: #C6FF3D; --accent-soft: #23281a; --cta-bg: #C6FF3D; --cta-fg: #0E0E12; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3);
     color-scheme: dark;
   }
 }
@@ -32,18 +41,18 @@ a { color: inherit; }
 button, input, select { font: inherit; color: inherit; }
 
 /* top bar */
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 22px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
-.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
-.brand b { color: var(--accent); }
-.brand-mark { width: 30px; height: 30px; color: var(--ink); }
-.privacy-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); padding: 6px 12px; border-radius: 999px; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 22px; background: var(--hype-ink); border-bottom: 1px solid #22232a; position: sticky; top: 0; z-index: 20; }
+.brand { display: inline-flex; align-items: center; text-decoration: none; }
+.brand-logo { height: 30px; width: auto; display: block; }
+h1, h2, h3, .features h3 { font-family: "Space Grotesk", "Inter", sans-serif; }
+.privacy-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--lime); background: rgba(198, 255, 61, .1); padding: 6px 12px; border-radius: 999px; }
 .privacy-pill svg { width: 16px; height: 16px; }
 
 /* landing */
 .landing { max-width: 1080px; margin: 0 auto; padding: 56px 22px 40px; width: 100%; }
 .hero { text-align: center; }
-.hero h1 { font-size: clamp(32px, 5vw, 54px); line-height: 1.05; letter-spacing: -.035em; margin: 0 0 18px; }
-.accent { background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero h1 { font-size: clamp(34px, 5.4vw, 60px); line-height: 1.04; letter-spacing: -.03em; font-weight: 700; margin: 0 0 18px; }
+.accent { color: var(--accent); }
 .lede { max-width: 640px; margin: 0 auto 32px; font-size: 18px; line-height: 1.55; color: var(--ink-2); }
 .dropzone { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 620px; margin: 0 auto; padding: 44px 24px; background: var(--card); border: 2px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 20px; cursor: pointer; transition: transform .15s, border-color .15s, background .15s; box-shadow: var(--shadow); }
 .dropzone:hover, .dropzone:focus-visible, .dropzone.drag { border-color: var(--accent); background: var(--accent-soft); transform: translateY(-1px); outline: none; }
@@ -133,7 +142,7 @@ button, input, select { font: inherit; color: inherit; }
 .btn.small { padding: 6px 11px; font-size: 13px; }
 .btn-ghost { background: transparent; color: var(--ink); border-color: var(--line); }
 .btn-ghost[aria-pressed="true"], .btn-ghost[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.btn-primary { width: 100%; padding: 13px 16px; font-size: 15px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border: 0; color: #fff; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.btn-primary { width: 100%; padding: 13px 16px; font-size: 15px; background: var(--cta-bg); border: 0; color: var(--cta-fg); box-shadow: 0 6px 18px rgba(14, 14, 18, .22); }
 .btn-primary:disabled { opacity: .6; cursor: progress; }
 .icon-btn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; font-size: 18px; line-height: 1; }
 .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font-size: 13px; font-weight: 600; }
@@ -146,9 +155,6 @@ button, input, select { font: inherit; color: inherit; }
 .result { font-size: 13px; color: var(--ok); margin: 10px 0 0; }
 .result.fail { color: #d23a2a; }
 
-.footer { padding: 18px 22px; font-size: 12.5px; color: var(--muted); text-align: center; border-top: 1px solid var(--line); background: var(--card); }
-.footer p { margin: 0; }
-.workspace:not([hidden]) ~ .footer, body:has(.workspace:not([hidden])) .footer { display: none; }
 
 @media (max-width: 1100px) {
   .workspace { grid-template-columns: 210px minmax(0, 1fr) 300px; }
