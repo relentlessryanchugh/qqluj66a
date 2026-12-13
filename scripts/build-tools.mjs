@@ -360,3 +360,6 @@ ${TOOLS.map((t) => `- [${t.name}](${ORIGIN}${toolHref(t)}): ${t.short}.`).join("
 - [All tools](${ORIGIN}/tools/): every tool on one page.
 `);
 console.log(`wrote ${written} files`);
+
+// version every script and stylesheet URL so browsers never mix a new page with old cached code
+await import("./stamp-assets.mjs");

@@ -19,3 +19,6 @@ node scripts/build-tools.mjs
 ```
 
 Each tool's code is in `site/js/tools/<tool>.js`; shared helpers are in `kit.js` (PDF tools) and `ui.js` (DOM only).
+
+Script and stylesheet URLs carry `?v=<hash>` so browsers never run old cached code with a new page.
+`build-tools.mjs` stamps them; after editing only `site/js` or `site/css`, run `node scripts/stamp-assets.mjs`.

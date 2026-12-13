@@ -1,11 +1,11 @@
 // Shared pieces for the HipedUp tool pages: file intake, PDF loading, thumbnails, drag-to-reorder,
 // ranges, downloads, ZIP and the progress/result panel.
-import { openPdf, PdfOpenError, renderPage } from "../engine.js";
+import { openPdf, PdfOpenError, renderPage } from "../engine.js?v=47d7c3a86e";
 import { PDFDocument } from "../../vendor/pdf-lib.esm.min.js";
 
 export { renderPage };
-export { $, $$, el, sortable, moveItem } from "./ui.js";
-import { $, $$, el } from "./ui.js";
+export { $, $$, el, sortable, moveItem } from "./ui.js?v=47d7c3a86e";
+import { $, $$, el } from "./ui.js?v=47d7c3a86e";
 export function formatBytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
@@ -287,7 +287,7 @@ export function displaySize(box, rot) {
 }
 
 // ------------------------------------------------------------------ after a result
-import { toolBySlug, toolHref } from "./registry.js";
+import { toolBySlug, toolHref } from "./registry.js?v=47d7c3a86e";
 /** Links to the tools that usually come next, shown under a finished result. */
 export function nextToolsHtml(slug) {
   const t = toolBySlug(slug);

@@ -192,5 +192,8 @@ h1, h2, h3, .features h3 { font-family: "Space Grotesk", "Inter", sans-serif; }
 .faq details[open] summary::after { content: "\2212"; }
 .faq summary h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .faq p { margin: 0 0 16px; color: var(--ink-2); font-size: 15px; line-height: 1.55; }
-.invert-seg { flex-wrap: wrap; margin: 4px 0 0; }
+.invert-seg { display: grid; grid-template-columns: 1.5fr 1fr 1.2fr; gap: 4px; margin: 6px 0 0; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.invert-seg .seg-label { grid-column: 1 / -1; margin: 2px 4px 2px; font-weight: 600; color: var(--ink); }
+.invert-seg button { border: 0; background: none; padding: 7px 4px; border-radius: 7px; white-space: nowrap; font-weight: 600; }
+.invert-seg button[aria-checked="true"] { background: var(--ink); color: var(--card); }
 .invert-hint { margin: 6px 0 12px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); min-height: 2.8em; }

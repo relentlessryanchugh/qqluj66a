@@ -1,6 +1,6 @@
-import { FilterPool, PdfOpenError, exportPdf, openPdf, renderPage } from "./engine.js";
-import { INK_WINDOW } from "./filters.js";
-import { LAYOUTS, PAPER, PRESETS, isMobileDevice, marginPt, placeSlide, presetFor, renderScale, sheetSize } from "./layout.js";
+import { FilterPool, PdfOpenError, exportPdf, openPdf, renderPage } from "./engine.js?v=47d7c3a86e";
+import { INK_WINDOW } from "./filters.js?v=47d7c3a86e";
+import { LAYOUTS, PAPER, PRESETS, isMobileDevice, marginPt, placeSlide, presetFor, renderScale, sheetSize } from "./layout.js?v=47d7c3a86e";
 
 const $ = (sel) => document.querySelector(sel);
 const STORE_KEY = "settings.v1";

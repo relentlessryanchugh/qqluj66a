@@ -223,6 +223,11 @@ export function bwThreshold(px, w, h, windowSize = 34, offset = 10) {
     const r = px[i], g = px[i + 1], b = px[i + 2];
     gray[j] = BW_GAMMA[r === g && g === b ? r : luma8(r, g, b)];
   }
+  // windowSize 0: one threshold for the whole page (a dark page that is not inverted keeps its dark background)
+  if (!windowSize) {
+    for (let i = 0, j = 0; j < n; i += 4, j++) px[i] = px[i + 1] = px[i + 2] = gray[j] < 128 ? 0 : 255;
+    return;
+  }
   const integ = new Float64Array((w + 1) * (h + 1));
   for (let y = 0; y < h; y++) {
     let rowSum = 0;
@@ -414,7 +419,10 @@ export function processPage(px, w, h, msg) {
   // (blank pages still go through applyFilters, which turns them pure white).
   let filters = mode.filters;
   if (mode.auto && !msg.invertAll && filters.includes("invert") && !isBlank(px, w, h) && isLightPage(px, w, h)) filters = filters.filter((f) => f !== "invert");
-  if (!mode.skipAll && filters.length) applyFilters(px, w, h, filters, !!msg.preserveImages && !mode.skipAuto, windowSize);
+  // adaptive Black & White only inks marks darker than their surroundings, which would blank a dark page
+  // that is not being inverted (light text on a dark background), so such pages use one global threshold
+  const keepDark = filters.includes("threshold") && !filters.includes("invert") && !isBlank(px, w, h) && !isLightPage(px, w, h);
+  if (!mode.skipAll && filters.length) applyFilters(px, w, h, filters, !!msg.preserveImages && !mode.skipAuto, keepDark ? 0 : windowSize);
   pageTouchUp(px, w, h, orig, ft);
   if (!mode.skipLogo) for (const sel of msg.logoSelections || []) whiteoutBox(px, w, h, sel);
   return px;
