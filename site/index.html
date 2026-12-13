@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HipedUp: print-ready lecture notes</title>
+  <meta name="description" content="Turn dark lecture slides into clean, ink-saving, print-ready PDFs. Smart invert, background cleanup, black & white, and up to 8 slides per page. Free, and your files never leave your device.">
+  <meta name="theme-color" content="#14161f">
+  <meta property="og:title" content="HipedUp: print-ready lecture notes">
+  <meta property="og:description" content="Dark slides in, clean printable notes out. Processed entirely in your browser.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="HipedUp home">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 22V10h3v4.6h8V10h3v12h-3v-4.6h-8V22z" fill="#fff"/><path d="M23 6l3 3-3 3" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Hiped<b>Up</b></span>
+    </a>
+    <span class="privacy-pill" title="Everything runs in this browser tab. Nothing is uploaded.">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Files stay on your device
+    </span>
+  </header>
+
+  <main>
+    <!-- Landing -->
+    <section id="landing" class="landing">
+      <div class="hero">
+        <h1>Dark slides in.<br><span class="accent">Clean printable notes</span> out.</h1>
+        <p class="lede">HipedUp turns black-background lecture PDFs into white, ink-saving pages, keeps your diagrams intact, and packs up to 8 slides on a sheet. It's free, has no upload limit, and runs entirely in your browser.</p>
+        <label id="dropzone" class="dropzone" tabindex="0">
+          <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 31V11m0 0l-8 8m8-8l8 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 29v6a4 4 0 004 4h22a4 4 0 004-4v-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+          <strong>Drop your lecture PDFs here</strong>
+          <span>or click to choose files. Several files are merged in order.</span>
+        </label>
+        <p id="load-error" class="error" role="alert" hidden></p>
+      </div>
+      <ul class="features">
+        <li><h3>Smart invert</h3><p>Black backgrounds turn white and light text turns dark. White diagram boxes are detected and left alone.</p></li>
+        <li><h3>Clear background</h3><p>Grey haze and faint clutter wash out to clean paper. Coloured pen and highlighter ink is deepened so it still prints.</p></li>
+        <li><h3>Black &amp; White</h3><p>Crisp, toner-friendly output from adaptive thresholding. Choose fine, standard or bold ink.</p></li>
+        <li><h3>Up to 8 per page</h3><p>A4 or Letter, portrait or landscape, margins from 2.5 to 10 mm, and optional cut lines and page numbers.</p></li>
+      </ul>
+    </section>
+
+    <!-- Workspace -->
+    <section id="workspace" class="workspace" hidden>
+      <aside class="panel pages-panel" aria-label="Pages">
+        <div class="panel-head">
+          <div class="files" id="file-list"></div>
+          <label class="btn btn-ghost small" title="Add more PDFs">
+            <input id="add-input" type="file" accept="application/pdf,.pdf" multiple hidden>+ Add PDF
+          </label>
+        </div>
+        <div class="page-tools">
+          <span id="page-count" class="muted"></span>
+          <button class="link" id="select-all" type="button">All</button>
+          <button class="link" id="select-none" type="button">None</button>
+          <input id="range-input" class="range-input" type="text" placeholder="e.g. 1-5, 8" aria-label="Pages to include">
+        </div>
+        <ol id="thumbs" class="thumbs"></ol>
+        <p class="hint">Click a page to preview it, untick to leave it out, and drag to reorder.</p>
+      </aside>
+
+      <section class="stage" aria-label="Preview">
+        <div class="stage-bar">
+          <div class="pager">
+            <button class="icon-btn" id="prev-page" type="button" aria-label="Previous page">‹</button>
+            <span id="page-label">Page 1</span>
+            <button class="icon-btn" id="next-page" type="button" aria-label="Next page">›</button>
+          </div>
+          <div class="stage-actions">
+            <button class="btn btn-ghost small" id="compare-btn" type="button" aria-pressed="false" title="Hold or toggle to see the original">Show original</button>
+            <button class="btn btn-ghost small" id="logo-btn" type="button" aria-pressed="false" title="Draw a box over a logo or watermark to remove it from every page">Remove logo</button>
+            <button class="btn btn-ghost small" id="page-edit-btn" type="button" aria-expanded="false">This page…</button>
+          </div>
+        </div>
+        <div id="page-edit" class="page-edit" hidden>
+          <label>Treatment
+            <select id="pe-mode">
+              <option value="auto">Same as the rest</option>
+              <option value="skip-invert">Don't invert</option>
+              <option value="force-invert">Always invert</option>
+              <option value="keep-original">Keep original</option>
+            </select>
+          </label>
+          <label>Brightness <input id="pe-bright" type="range" min="-40" max="40" step="1" value="0"><output id="pe-bright-out">0</output></label>
+          <label>Contrast <input id="pe-contrast" type="range" min="-40" max="40" step="1" value="0"><output id="pe-contrast-out">0</output></label>
+          <button class="link" id="pe-reset" type="button">Reset page</button>
+        </div>
+        <div id="logo-bar" class="logo-bar" hidden>
+          <span>Drag over the logo on the preview. The same spot is cleared on every page.</span>
+          <select id="logo-shape" aria-label="Logo shape"><option value="ellipse">Oval</option><option value="rectangle">Rectangle</option></select>
+          <button class="link" id="logo-clear" type="button">Clear</button>
+          <button class="btn small" id="logo-done" type="button">Done</button>
+        </div>
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="preview" aria-label="Page preview"></canvas>
+          <div id="logo-box" class="logo-box" hidden></div>
+          <div id="preview-busy" class="busy" hidden><span class="spinner"></span></div>
+        </div>
+      </section>
+
+      <aside class="panel settings" aria-label="Settings">
+        <h2>Style</h2>
+        <div class="presets" id="presets"></div>
+
+        <details class="group" open>
+          <summary>Fine-tune</summary>
+          <label class="toggle"><input type="checkbox" data-filter="invert"><span>Smart invert</span><small>Dark backgrounds turn white</small></label>
+          <label class="toggle"><input type="checkbox" data-filter="posterize"><span>Clear background</span><small>Clean paper, deeper ink</small></label>
+          <label class="toggle"><input type="checkbox" data-filter="grayscale"><span>Grayscale</span><small>No colour ink used</small></label>
+          <label class="toggle"><input type="checkbox" data-filter="threshold"><span>Black &amp; White</span><small>Pure black text, least toner</small></label>
+          <label class="toggle"><input type="checkbox" id="preserve"><span>Keep diagrams</span><small>Don't invert white figure boxes</small></label>
+          <div class="seg" id="ink-seg" role="radiogroup" aria-label="Ink weight">
+            <span class="seg-label">Ink</span>
+            <button type="button" data-ink="fine" role="radio">Fine</button>
+            <button type="button" data-ink="standard" role="radio">Standard</button>
+            <button type="button" data-ink="bold" role="radio">Bold</button>
+          </div>
+        </details>
+
+        <details class="group" open>
+          <summary>Layout</summary>
+          <div class="chips" id="layout-chips"></div>
+          <div class="row2">
+            <label>Rows <input id="rows" type="number" min="1" max="8"></label>
+            <label>Columns <input id="cols" type="number" min="1" max="8"></label>
+          </div>
+          <div class="row2">
+            <label>Paper <select id="paper"><option value="a4">A4</option><option value="letter">Letter</option></select></label>
+            <label>Orientation <select id="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+          </div>
+          <label>Order <select id="order"><option value="horizontal">Across, then down</option><option value="vertical">Down, then across</option></select></label>
+          <label>Margin <input id="margin" type="range" min="2.5" max="10" step="0.5"><output id="margin-out"></output></label>
+          <label class="check"><input type="checkbox" id="cut-lines"> Cut lines between slides</label>
+          <label class="check"><input type="checkbox" id="page-numbers"> Page numbers</label>
+          <figure class="sheet-preview"><svg id="sheet-svg" role="img" aria-label="Sheet layout preview"></svg><figcaption id="sheet-caption"></figcaption></figure>
+        </details>
+
+        <details class="group">
+          <summary>Quality</summary>
+          <label>Sharpness <input id="dpi" type="range" min="100" max="300" step="10"><output id="dpi-out"></output></label>
+          <p class="muted small">Higher looks crisper on paper but makes a bigger file that takes longer to build.</p>
+        </details>
+
+        <div class="export">
+          <button class="btn btn-primary" id="export-btn" type="button">Download print-ready PDF</button>
+          <div id="progress" class="progress" hidden>
+            <div class="bar"><span id="progress-bar"></span></div>
+            <div class="progress-row"><span id="progress-text"></span><button class="link" id="cancel-btn" type="button">Cancel</button></div>
+          </div>
+          <p id="export-result" class="result" hidden></p>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>HipedUp processes your PDFs locally with <a href="https://mozilla.github.io/pdf.js/" rel="noopener">pdf.js</a> (Apache-2.0) and <a href="https://pdf-lib.js.org/" rel="noopener">pdf-lib</a> (MIT). No uploads, no accounts, no tracking.</p>
+  </footer>
+</body>
+</html>

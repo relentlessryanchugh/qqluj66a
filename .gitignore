@@ -1,0 +1,4 @@
+node_modules/
+site/_local-test/
+test/parity-*/
+*.log
