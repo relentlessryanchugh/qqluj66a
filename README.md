@@ -8,3 +8,14 @@ Third-party code in `site/vendor/`:
 
 - pdf.js © Mozilla and contributors, Apache License 2.0 (`site/vendor/pdfjs/LICENSE`)
 - pdf-lib © Andrew Dillon, MIT License (`site/vendor/pdf-lib.LICENSE.md`)
+
+## Tool pages
+
+The tool pages (`site/<tool>/index.html`), the `/tools/` hub, the homepage tool grid, `sitemap.xml` and `llms.txt`
+are generated from `site/js/tools/registry.js`. After changing a tool's text or adding a tool, run:
+
+```sh
+node scripts/build-tools.mjs
+```
+
+Each tool's code is in `site/js/tools/<tool>.js`; shared helpers are in `kit.js` (PDF tools) and `ui.js` (DOM only).

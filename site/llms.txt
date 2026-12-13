@@ -1,9 +1,17 @@
 # HipedUp
 
-> HipedUp (also typed Hyped Up or Hiped Up) is a free browser tool that turns dark lecture slide PDFs into clean, white, ink-saving, print-ready pages and fits up to 8 slides on a sheet. PDFs are processed in the browser and never uploaded.
+> HipedUp (also typed Hyped Up or Hiped Up) is a set of free browser tools for students' PDFs. The flagship turns dark lecture slide PDFs into clean, white, ink-saving, print-ready pages with up to 8 slides on a sheet. Every tool processes files in the browser; nothing is uploaded.
 
-HipedUp is a single web page. Drop in one or more PDFs, choose a style (Color, Grayscale or Black & White) and a layout, then download a print-ready PDF.
+## Tools
 
-## Features
-
-- [HipedUp home](https://hipedup.com/): Smart invert for dark slides, clear background, black & white and grayscale modes, keeps diagrams and highlights, logo and watermark removal, 1/2/4/6/8 slides per page on A4 or Letter, merge several PDFs, reorder and remove pages, per-page brightness and contrast, cut lines and page numbers.
+- [Print Dark Slides](https://hipedup.com/): Dark lecture slides to white, ink-saving pages, up to 8 per sheet.
+- [Merge PDF](https://hipedup.com/merge-pdf/): Combine PDFs into one file, in the order you choose.
+- [Split PDF](https://hipedup.com/split-pdf/): Extract pages or split into separate files.
+- [Compress PDF](https://hipedup.com/compress-pdf/): Make PDFs smaller while keeping text sharp.
+- [PDF to JPG](https://hipedup.com/pdf-to-jpg/): Turn PDF pages into JPG, PNG or WebP images.
+- [JPG to PDF](https://hipedup.com/jpg-to-pdf/): Turn photos and images into one PDF.
+- [Add Page Numbers](https://hipedup.com/add-page-numbers/): Number your pages, with the style and position you want.
+- [Organize PDF](https://hipedup.com/organize-pdf/): Reorder, rotate, delete and duplicate pages.
+- [Crop PDF](https://hipedup.com/crop-pdf/): Trim margins by hand or automatically.
+- [Invert PDF](https://hipedup.com/invert-pdf/): Dark mode for reading, or white pages for printing.
+- [All tools](https://hipedup.com/tools/): every tool on one page.
