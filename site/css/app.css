@@ -168,3 +168,20 @@ h1, h2, h3, .features h3 { font-family: "Space Grotesk", "Inter", sans-serif; }
   .export { bottom: 0; }
   .privacy-pill { font-size: 12px; }
 }
+
+/* landing: SEO sections */
+.section-title { font-family: "Space Grotesk", "Inter", sans-serif; font-size: clamp(22px, 3vw, 30px); letter-spacing: -.02em; margin: 64px 0 18px; text-align: center; }
+.features { margin-top: 0; }
+.steps { list-style: none; counter-reset: step; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.steps li { counter-increment: step; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 18px 6px; position: relative; }
+.steps li::before { content: counter(step); display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--cta-bg); color: var(--cta-fg); font-weight: 700; font-size: 15px; margin-bottom: 10px; }
+.steps h3 { margin: 0 0 6px; font-size: 16px; }
+.steps p { margin: 0 0 12px; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+.faq { max-width: 760px; margin: 0 auto; display: grid; gap: 10px; }
+.faq details { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 18px; }
+.faq summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; font-size: 22px; line-height: 1; color: var(--accent); flex: none; }
+.faq details[open] summary::after { content: "\2212"; }
+.faq summary h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.faq p { margin: 0 0 16px; color: var(--ink-2); font-size: 15px; line-height: 1.55; }

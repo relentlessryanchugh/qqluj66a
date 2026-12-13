@@ -1,0 +1,9 @@
+# HipedUp
+
+> Free browser tool that turns dark lecture slide PDFs into clean, white, ink-saving, print-ready pages and fits up to 8 slides on a sheet. PDFs are processed in the browser and never uploaded.
+
+HipedUp is a single web page. Drop in one or more PDFs, choose a style (Color, Grayscale or Black & White) and a layout, then download a print-ready PDF.
+
+## Features
+
+- [HipedUp home](https://hipedup.com/): Smart invert for dark slides, clear background, black & white and grayscale modes, keeps diagrams and highlights, logo and watermark removal, 1/2/4/6/8 slides per page on A4 or Letter, merge several PDFs, reorder and remove pages, per-page brightness and contrast, cut lines and page numbers.
