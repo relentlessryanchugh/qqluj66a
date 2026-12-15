@@ -2,14 +2,16 @@
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
-/** el("button", { class: "btn", onclick }, "text", child) */
+/** el("button", { class: "btn", onclick }, "text", child). Strings are always added as text, never as markup. */
 export function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
     if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
     else if (k === "class") n.className = v;
-    else if (k === "html") n.innerHTML = v;
+    // markup written by this site only (icons). Never pass anything that came from a file, its name or the user:
+    // use text children instead, which el() appends as plain text
+    else if (k === "trustedHtml") n.innerHTML = v;
     else if (k === "dataset") Object.assign(n.dataset, v);
     else if (k === "style" && typeof v === "object") Object.assign(n.style, v);
     else n.setAttribute(k, v === true ? "" : v);

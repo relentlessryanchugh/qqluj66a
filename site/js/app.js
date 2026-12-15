@@ -1,6 +1,6 @@
-import { FilterPool, PdfOpenError, exportPdf, openPdf, renderPage } from "./engine.js?v=47d7c3a86e";
-import { INK_WINDOW } from "./filters.js?v=47d7c3a86e";
-import { LAYOUTS, PAPER, PRESETS, isMobileDevice, marginPt, placeSlide, presetFor, renderScale, sheetSize } from "./layout.js?v=47d7c3a86e";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, protectRegions, renderPage } from "./engine.js?v=65ea7e5fc4";
+import { INK_WINDOW } from "./filters.js?v=65ea7e5fc4";
+import { LAYOUTS, LAYOUT_MODES, NOTE_STYLES, PAPER, PRESETS, isMobileDevice, layoutGeometry, marginPt, paperSavings, placeOnSheet, presetFor, renderScale, slotDecor } from "./layout.js?v=65ea7e5fc4";
 
 const $ = (sel) => document.querySelector(sel);
 const STORE_KEY = "settings.v1";
@@ -16,11 +16,15 @@ const DEFAULTS = {
   filters: [...PRESETS.color.filters], invert: "auto", preserve: true, ink: "fine",
   paper: "a4", layout: "1", rows: 1, cols: 1, orientation: "landscape", margin: 5, order: "horizontal",
   dpi: 200, cutLines: false, pageNumbers: false,
+  layoutMode: "grid", notesPer: 3, noteStyle: "ruled", practicePer: 2, costPerPage: 2, currency: "₹",
 };
+const CURRENCIES = ["₹", "$", "€", "£", "Rs"];
 
 const state = {
   sources: [], pages: [], current: 0, nextId: 1,
-  settings: loadSettings(), logo: null, pageEdits: {}, compare: false, logoMode: false,
+  settings: loadSettings(), logo: null, logoBefore: null, pageEdits: {}, compare: false, logoMode: false,
+  // Protect Area boxes: { x, y, width, height } as fractions (0–1) of the page as shown, shape, page key or null for every page
+  protect: [], areaTool: "logo", protectShape: "rectangle",
 };
 let pool = null;
 let exportAbort = null;
@@ -59,6 +63,12 @@ function sanitizeSettings(saved) {
     dpi: num(s.dpi, 100, 300),
     cutLines: bool(s.cutLines),
     pageNumbers: bool(s.pageNumbers),
+    layoutMode: oneOf(s.layoutMode, LAYOUT_MODES),
+    notesPer: oneOf(s.notesPer, [3, 4]),
+    noteStyle: oneOf(s.noteStyle, NOTE_STYLES),
+    practicePer: oneOf(s.practicePer, [2, 4]),
+    costPerPage: num(s.costPerPage, 0, 1000),
+    currency: oneOf(s.currency, CURRENCIES),
   };
   // a grid is only kept whole: one bad dimension resets the layout
   if (clean.rows === undefined || clean.cols === undefined) clean.rows = clean.cols = clean.layout = clean.orientation = undefined;
@@ -89,17 +99,20 @@ function showLoadError(text) {
   el.hidden = !text;
 }
 
-const OPEN_FAILURES = { password: "password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened" };
+const OPEN_FAILURES = { password: "password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened", "too-large": "too large to open (over 100 megapixels)" };
+
+const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+const isImage = (f) => f.type in IMAGE_TYPES || /\.(jpe?g|png|webp)$/i.test(f.name);
 
 async function addFiles(fileList) {
-  const files = [...fileList].filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
-  if (!files.length) { showLoadError("Please choose PDF files."); return; }
+  const files = [...fileList].filter((f) => isPdf(f) || isImage(f));
+  if (!files.length) { showLoadError("Please choose PDF files, photos or screenshots (JPG, PNG, WebP)."); return; }
   showLoadError("");
   document.body.style.cursor = "progress";
   const failures = [];
   for (const file of files) {
     try {
-      const src = await openPdf(file);
+      const src = isPdf(file) ? await openPdf(file) : await openImage(file);
       src.id = state.nextId++;
       state.sources.push(src);
       for (let i = 0; i < src.pageCount; i++) state.pages.push({ source: src, index: i, size: src.pageSizes[i], include: true, key: `${src.id}:${i}` });
@@ -126,10 +139,12 @@ function removeSource(id) {
     if (canvas) canvas.width = canvas.height = 0;
     thumbCanvases.delete(p.key);
     delete state.pageEdits[p.key];
-    if (baseCache.key === p.key) Object.assign(baseCache, { key: null, width: 0, img: null });
+    if (baseCache.key === p.key) Object.assign(baseCache, { key: null, width: 0, img: null, boxes: null });
   }
+  const gone = new Set(state.pages.filter((p) => p.source === src).map((p) => p.key));
+  state.protect = state.protect.filter((b) => !gone.has(b.page));
   state.pages = state.pages.filter((p) => p.source !== src);
-  src.doc.loadingTask.destroy().catch((err) => console.error(`Closing ${src.name} failed`, err));
+  if (src.doc) src.doc.loadingTask.destroy().catch((err) => console.error(`Closing ${src.name} failed`, err));
   if (!state.pages.length) { location.reload(); return; }
   state.current = Math.max(0, state.pages.findIndex((p) => p.key === keepCurrent));
   renderFiles();
@@ -157,7 +172,7 @@ function renderFiles() {
     const name = document.createElement("span");
     name.className = "name";
     name.textContent = s.name;
-    name.title = `${s.name}: ${s.pageCount} pages, ${formatBytes(s.size)}`;
+    name.title = s.kind === "image" ? `${s.name}: image, ${formatBytes(s.size)}` : `${s.name}: ${s.pageCount} pages, ${formatBytes(s.size)}`;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = "×";
@@ -233,6 +248,7 @@ function renderThumbs() {
     return li;
   });
   ol.replaceChildren(...items);
+  markEditedThumbs();
   updateCount();
 }
 
@@ -283,31 +299,39 @@ function withInvert(filters, s = state.settings) {
   return s.invert === "off" ? filters.filter((f) => f !== "invert") : FILTER_ORDER.filter((f) => f === "invert" || filters.includes(f));
 }
 
-function filterMessage(page, filters, renderWidth) {
+function filterMessage(page, filters, renderWidth, imageBoxes = null) {
   const s = state.settings;
   const exportWidth = page.size[0] * renderScale(state.pages.length, s.dpi, isMobileDevice());
   const ink = INK_WINDOW[s.ink] || 34;
   return {
     filters: withInvert(filters),
+    imageBoxes,
     invertAll: s.invert === "all",
     preserveImages: s.preserve,
     inkWeight: s.ink,
     windowSize: Math.max(6, Math.round((ink * renderWidth) / exportWidth)),
     logoSelections: state.logo ? [state.logo] : [],
-    finalTouch: pageEdit(page) || undefined,
+    finalTouch: touchFor(page, withInvert(filters)),
   };
+}
+
+/** The page's own edits plus the Protect Area boxes that apply to it (only when a style changes pixels). */
+function touchFor(page, filters) {
+  const edit = pageEdit(page);
+  const regions = filters.length && edit?.invertMode !== "keep-original" ? protectRegions(state.protect, page.key) : [];
+  return regions.length ? { ...(edit || {}), regions } : edit || undefined;
 }
 
 function needsWork(msg) {
   return msg.filters.length || msg.logoSelections.length || msg.finalTouch;
 }
 
-const baseCache = { key: null, width: 0, img: null };
+const baseCache = { key: null, width: 0, img: null, boxes: null };
 async function baseImage(page, width) {
   if (baseCache.key === page.key && baseCache.width === width) return baseCache.img;
-  const { ctx, canvas } = await renderPage(page.source, page.index, { width });
+  const { ctx, canvas, imageBoxes } = await renderPage(page.source, page.index, { width, images: true });
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  Object.assign(baseCache, { key: page.key, width, img });
+  Object.assign(baseCache, { key: page.key, width, img, boxes: imageBoxes });
   return img;
 }
 
@@ -330,7 +354,7 @@ async function updatePreview() {
     let img = await baseImage(page, width);
     if (ctl.signal.aborted) return;
     if (!state.compare) {
-      const msg = filterMessage(page, state.settings.filters, img.width);
+      const msg = filterMessage(page, state.settings.filters, img.width, baseCache.key === page.key ? baseCache.boxes : null);
       if (needsWork(msg)) img = await pool.run(img, msg, { signal: ctl.signal });
     }
     if (ctl.signal.aborted) return;
@@ -365,6 +389,7 @@ function selectPage(i) {
   document.querySelector(".thumb.current")?.scrollIntoView({ block: "nearest" });
   updatePageLabel();
   syncPageEdit();
+  positionLogoBox();
   schedulePreview();
   refreshPresetThumbs();
 }
@@ -429,7 +454,9 @@ function syncControls() {
   document.querySelectorAll("#invert-seg [data-invert]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.invert === s.invert)));
   $("#invert-hint").textContent = INVERT_HINTS[s.invert];
   document.querySelectorAll("#ink-seg [data-ink]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ink === s.ink)));
-  $("#ink-seg").classList.toggle("disabled", !s.filters.includes("threshold"));
+  const inkOn = s.filters.includes("threshold"); // ink weight only applies to Black & White
+  $("#ink-seg").classList.toggle("disabled", !inkOn);
+  for (const b of $("#ink-seg").querySelectorAll("button")) b.disabled = !inkOn;
   document.querySelectorAll("#layout-chips .chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.layout === s.layout)));
   $("#rows").value = s.rows;
   $("#cols").value = s.cols;
@@ -440,6 +467,7 @@ function syncControls() {
   $("#margin-out").textContent = `${Number(s.margin).toFixed(1)} mm on every side`;
   $("#cut-lines").checked = s.cutLines;
   $("#page-numbers").checked = s.pageNumbers;
+  syncLayoutMode();
   $("#dpi").value = s.dpi;
   $("#dpi-out").textContent = `${s.dpi} (${s.dpi < 160 ? "fast, smaller file" : s.dpi >= 250 ? "sharpest" : "balanced"})`;
 }
@@ -502,12 +530,8 @@ function bindControls() {
   $("#pe-contrast").oninput = onEdit;
   $("#pe-reset").onclick = () => { delete state.pageEdits[state.pages[state.current].key]; syncPageEdit(); schedulePreview(); };
 
-  // logo tool
-  $("#logo-btn").onclick = () => setLogoMode(!state.logoMode);
-  $("#logo-done").onclick = () => setLogoMode(false);
-  $("#logo-clear").onclick = () => { state.logo = null; positionLogoBox(); schedulePreview(); refreshPresetThumbs(); };
-  $("#logo-shape").onchange = (e) => { if (state.logo) { state.logo.shape = e.target.value; positionLogoBox(); schedulePreview(); refreshPresetThumbs(); } };
-  bindLogoDrawing();
+  bindAreaTools();
+  bindLayoutModes();
 
   $("#export-btn").onclick = doExport;
   $("#cancel-btn").onclick = () => exportAbort?.abort();
@@ -532,99 +556,251 @@ function syncPageEdit() {
   $("#pe-contrast-out").textContent = String(e.contrastOffset || 0);
 }
 
-// ------------------------------------------------------------------ logo box
-function setLogoMode(on) {
+// ------------------------------------------------------------------ area tools (Remove logo, Protect area)
+const AREA_HINTS = {
+  logo: "Drag over the logo on the preview. The same spot is cleared on every page.",
+  protect: "Drag over a diagram or photo to keep it exactly as on the slide. This page only, unless All pages is ticked.",
+};
+
+/** Open the drawing bar with a tool ("logo" or "protect"), switch tools, or close it (on = false). */
+function setLogoMode(on, tool = state.areaTool) {
   state.logoMode = on;
-  $("#logo-btn").setAttribute("aria-pressed", String(on));
+  state.areaTool = tool;
+  for (const b of document.querySelectorAll("#logo-btn, #protect-btn")) b.setAttribute("aria-pressed", String(on && b.dataset.tool === tool));
+  document.querySelectorAll("#tool-seg [data-tool]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.tool === tool)));
   $("#logo-bar").hidden = !on;
   $("#canvas-wrap").classList.toggle("drawing", on);
+  $("#area-hint").textContent = AREA_HINTS[tool];
+  $("#protect-all-wrap").hidden = tool !== "protect";
+  $("#logo-shape").value = tool === "protect" ? state.protectShape : state.logo?.shape || "ellipse";
   if (on && state.compare) $("#compare-btn").click();
-  if (state.logo) $("#logo-shape").value = state.logo.shape;
   positionLogoBox();
 }
 
+/** A box given as fractions of the page, placed over the preview canvas (CSS pixels inside the wrap). */
+function boxStyle(f) {
+  const c = $("#preview").getBoundingClientRect();
+  const wrap = $("#canvas-wrap");
+  const w = wrap.getBoundingClientRect();
+  return {
+    left: `${c.left - w.left + f.x * c.width + wrap.scrollLeft}px`,
+    top: `${c.top - w.top + f.y * c.height + wrap.scrollTop}px`,
+    width: `${f.width * c.width}px`,
+    height: `${f.height * c.height}px`,
+  };
+}
+
+const protectOnPage = (key) => state.protect.filter((b) => !b.page || b.page === key);
+
+/** Draw the logo box and this page's Protect Area boxes over the preview while a tool is open. */
 function positionLogoBox() {
   const box = $("#logo-box");
   const L = state.logo;
-  if (!state.logoMode || !L) { box.hidden = true; return; }
-  const canvas = $("#preview");
-  const c = canvas.getBoundingClientRect();
-  const w = $("#canvas-wrap").getBoundingClientRect();
-  box.hidden = false;
-  box.classList.toggle("ellipse", L.shape !== "rectangle");
-  Object.assign(box.style, {
-    left: `${c.left - w.left + (L.x / 100) * c.width + $("#canvas-wrap").scrollLeft}px`,
-    top: `${c.top - w.top + (L.y / 100) * c.height + $("#canvas-wrap").scrollTop}px`,
-    width: `${(L.width / 100) * c.width}px`,
-    height: `${(L.height / 100) * c.height}px`,
-  });
+  if (!state.logoMode || !L) box.hidden = true;
+  else {
+    box.hidden = false;
+    box.classList.toggle("ellipse", L.shape !== "rectangle");
+    Object.assign(box.style, boxStyle({ x: L.x / 100, y: L.y / 100, width: L.width / 100, height: L.height / 100 }));
+  }
+  const layer = $("#protect-layer");
+  const page = state.pages[state.current];
+  if (!state.logoMode || !page) { layer.replaceChildren(); return; }
+  layer.replaceChildren(...[...protectOnPage(page.key), ...(state.drawingProtect ? [state.drawingProtect] : [])].map((b) => {
+    const d = document.createElement("div");
+    d.className = `protect-box${b.shape === "ellipse" ? " ellipse" : ""}`;
+    Object.assign(d.style, boxStyle(b));
+    const badge = document.createElement("span");
+    badge.className = "area-badge";
+    badge.textContent = b.page ? "Keep" : "Keep · all pages";
+    d.append(badge);
+    if (b !== state.drawingProtect) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "area-del";
+      del.textContent = "×";
+      del.setAttribute("aria-label", "Delete this protected area");
+      del.onclick = () => removeProtect(b);
+      d.append(del);
+    }
+    return d;
+  }));
+}
+
+function areasChanged() {
+  positionLogoBox();
+  schedulePreview();
+  refreshPresetThumbs();
+  markEditedThumbs();
+}
+
+function removeProtect(b) {
+  state.protect = state.protect.filter((x) => x !== b);
+  areasChanged();
+}
+
+/** Thumbnails of pages with their own edits or Protect Area boxes get a marker. */
+function markEditedThumbs() {
+  for (const li of document.querySelectorAll(".thumb")) {
+    const p = state.pages.find((x) => x.key === li.dataset.key);
+    li.classList.toggle("edited", !!p && (!!pageEdit(p) || state.protect.some((b) => b.page === p.key)));
+  }
 }
 
 function bindLogoDrawing() {
   const canvas = $("#preview");
   let start = null;
-  let before = null; // the box before this drag, restored if the system cancels the gesture
-  const pct = (ev) => {
+  const frac = (ev) => {
     const r = canvas.getBoundingClientRect();
-    return { x: Math.min(100, Math.max(0, ((ev.clientX - r.left) / r.width) * 100)), y: Math.min(100, Math.max(0, ((ev.clientY - r.top) / r.height) * 100)) };
+    return { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) };
   };
+  const rectFrom = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) });
   canvas.addEventListener("pointerdown", (ev) => {
     if (!state.logoMode) return;
-    start = pct(ev);
-    before = state.logo;
+    start = frac(ev);
+    if (state.areaTool === "logo") state.logoBefore = state.logo; // restored by Undo, or if the system cancels the gesture
     canvas.setPointerCapture(ev.pointerId);
   });
   canvas.addEventListener("pointermove", (ev) => {
     if (!start) return;
-    const p = pct(ev);
-    state.logo = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), width: Math.abs(p.x - start.x), height: Math.abs(p.y - start.y), shape: $("#logo-shape").value };
+    const r = rectFrom(start, frac(ev));
+    if (state.areaTool === "logo") state.logo = { x: r.x * 100, y: r.y * 100, width: r.width * 100, height: r.height * 100, shape: $("#logo-shape").value };
+    else state.drawingProtect = { ...r, shape: state.protectShape, page: $("#protect-all").checked ? null : state.pages[state.current].key };
     positionLogoBox();
   });
   canvas.addEventListener("pointerup", () => {
     if (!start) return;
     start = null;
-    if (state.logo && (state.logo.width < 0.5 || state.logo.height < 0.5)) state.logo = null;
-    positionLogoBox();
-    schedulePreview();
-    refreshPresetThumbs();
+    if (state.areaTool === "logo") {
+      if (state.logo && (state.logo.width < 0.5 || state.logo.height < 0.5)) state.logo = state.logoBefore;
+    } else {
+      const b = state.drawingProtect;
+      state.drawingProtect = null;
+      if (b && b.width >= 0.005 && b.height >= 0.005) state.protect.push(b);
+    }
+    areasChanged();
   });
-  // a scroll, system gesture or second finger interrupts the drag: end it and keep the previous box
+  // a scroll, system gesture or second finger interrupts the drag: end it and keep what was there
   canvas.addEventListener("pointercancel", () => {
     if (!start) return;
     start = null;
-    state.logo = before;
+    if (state.areaTool === "logo") state.logo = state.logoBefore;
+    state.drawingProtect = null;
     positionLogoBox();
   });
+}
+
+function bindAreaTools() {
+  for (const b of document.querySelectorAll("#logo-btn, #protect-btn")) {
+    b.onclick = () => setLogoMode(!(state.logoMode && state.areaTool === b.dataset.tool), b.dataset.tool);
+  }
+  document.querySelectorAll("#tool-seg [data-tool]").forEach((b) => { b.onclick = () => setLogoMode(true, b.dataset.tool); });
+  $("#logo-done").onclick = () => setLogoMode(false);
+  $("#logo-clear").onclick = () => {
+    if (state.areaTool === "logo") { state.logoBefore = state.logo; state.logo = null; }
+    else { const key = state.pages[state.current]?.key; state.protect = state.protect.filter((b) => b.page && b.page !== key); }
+    areasChanged();
+  };
+  $("#area-undo").onclick = () => {
+    if (state.areaTool === "logo") { const prev = state.logoBefore; state.logoBefore = state.logo; state.logo = prev; }
+    else state.protect.pop();
+    areasChanged();
+  };
+  $("#logo-shape").onchange = (e) => {
+    if (state.areaTool === "protect") { state.protectShape = e.target.value; return; }
+    if (state.logo) { state.logo.shape = e.target.value; areasChanged(); }
+  };
+  bindLogoDrawing();
 }
 
 // ------------------------------------------------------------------ sheet preview
 function drawSheetPreview() {
   const s = state.settings;
   const svg = $("#sheet-svg");
-  const sheet = sheetSize(s.paper, s.orientation);
+  const g = layoutGeometry(s);
   const included = state.pages.filter((p) => p.include);
   const first = (included[0] || state.pages[0])?.size;
   const aspect = first ? first[0] / first[1] : 16 / 9;
-  const per = s.rows * s.cols;
-  const geom = { sheet, rows: s.rows, cols: s.cols, marginMm: s.margin, order: s.order };
-  const [W, H] = sheet;
+  const [W, H] = g.sheet;
   const ns = "http://www.w3.org/2000/svg";
-  const el = (tag, attrs) => { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+  const el = (tag, attrs) => { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, v); return n; };
   svg.setAttribute("viewBox", `-6 -6 ${W + 12} ${H + 12}`);
   // colours come from the theme (css/app.css .sheet-*)
   const nodes = [el("rect", { class: "sheet-paper", x: 0, y: 0, width: W, height: H, "stroke-width": 2, rx: 3 })];
   const m = marginPt(s.margin);
   nodes.push(el("rect", { class: "sheet-margin", x: m, y: m, width: W - 2 * m, height: H - 2 * m, "stroke-dasharray": "6 5", "stroke-width": 1.2 }));
-  for (let k = 0; k < per; k++) {
-    const pl = placeSlide(k, aspect * 100, 100, geom);
+  for (let k = 0; k < g.per; k++) {
+    const pl = placeOnSheet(k, aspect * 100, 100, g);
+    // the same vector shapes the PDF gets (lines, dots, frames), drawn a little stronger to read at this size
+    for (const d of slotDecor(pl, g)) {
+      if (d.t === "line") nodes.push(el("line", { class: "sheet-decor", x1: d.x1, y1: H - d.y1, x2: d.x2, y2: H - d.y2, "stroke-width": Math.max(1, d.w * 1.6), "stroke-dasharray": d.dash ? d.dash.join(" ") : null, "stroke-linecap": d.cap || null }));
+      else if (d.t === "text") { const t = el("text", { class: "sheet-num", x: d.x, y: H - d.y, "font-size": 9, "font-family": "system-ui" }); t.textContent = d.text; nodes.push(t); }
+    }
     nodes.push(el("rect", { class: "sheet-slot", x: pl.x, y: H - pl.y - pl.height, width: pl.width, height: pl.height, "stroke-width": 1.2 }));
     const t = el("text", { class: "sheet-num", x: pl.x + pl.width / 2, y: H - pl.y - pl.height / 2 + 9, "text-anchor": "middle", "font-size": Math.min(28, pl.height / 3), "font-family": "system-ui" });
     t.textContent = String(k + 1);
     nodes.push(t);
   }
   svg.replaceChildren(...nodes);
-  const sheets = Math.ceil(included.length / per);
+  svg.setAttribute("aria-label", `Sheet layout preview: ${g.mode === "notes" ? `note-taking, ${g.per} slides with ${g.noteStyle === "dots" ? "dot grid" : "ruled lines"}` : g.mode === "practice" ? `question practice, ${g.per} questions` : `${g.rows} × ${g.cols} grid`}`);
+  const sheets = Math.ceil(included.length / g.per);
   $("#sheet-caption").textContent = `${included.length} slide${included.length === 1 ? "" : "s"} → ${sheets} sheet${sheets === 1 ? "" : "s"} · ${s.paper === "a4" ? "A4" : "Letter"} ${s.orientation}`;
+  updateSavings(included.length, g.per);
+}
+
+/** "64 slides → 8 A4 sheets • 88% paper saved • ~₹112 saved (at ₹2/page)", live as pages and layouts change. */
+function updateSavings(active, per) {
+  const s = state.settings;
+  const { sheetsNeeded, sheetsSaved, percentSaved, moneySaved } = paperSavings(active, per, s.costPerPage);
+  const paper = s.paper === "a4" ? "A4" : "Letter";
+  const money = (v) => `${s.currency}${s.currency.length > 1 ? " " : ""}${Number(v.toFixed(2)).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const parts = [`${active} slide${active === 1 ? "" : "s"} → ${sheetsNeeded} ${paper} sheet${sheetsNeeded === 1 ? "" : "s"}`];
+  if (sheetsSaved > 0) parts.push(`${percentSaved}% paper saved`, `~${money(moneySaved)} saved`);
+  else if (s.filters.length) parts.push("Ink-saving mode ON");
+  $("#savings-text").textContent = parts.join(" • ");
+  const rate = $("#rate-btn");
+  rate.hidden = sheetsSaved === 0;
+  rate.textContent = `(at ${money(s.costPerPage)}/page)`;
+  $("#savings").classList.toggle("ink", sheetsSaved === 0 && s.filters.length > 0);
+}
+
+function syncLayoutMode() {
+  const s = state.settings;
+  document.querySelectorAll("#mode-seg [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === s.layoutMode)));
+  $("#grid-opts").hidden = s.layoutMode !== "grid";
+  $("#notes-opts").hidden = s.layoutMode !== "notes";
+  $("#practice-opts").hidden = s.layoutMode !== "practice";
+  // order only matters with more than one column of slides
+  $("#order-wrap").hidden = !(s.layoutMode === "grid" || (s.layoutMode === "practice" && s.practicePer === 4));
+  document.querySelectorAll("#notes-per-seg [data-per]").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.per === s.notesPer)));
+  document.querySelectorAll("#note-style-seg [data-style]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.style === s.noteStyle)));
+  document.querySelectorAll("#practice-per-seg [data-per]").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.per === s.practicePer)));
+  document.querySelectorAll("#rate-edit [data-rate]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.rate === s.costPerPage)));
+  if (document.activeElement !== $("#rate-input")) $("#rate-input").value = s.costPerPage;
+  $("#currency").value = s.currency;
+}
+
+function bindLayoutModes() {
+  const opts = { preview: false };
+  document.querySelectorAll("#mode-seg [data-mode]").forEach((b) => {
+    b.onclick = () => {
+      const mode = b.dataset.mode;
+      if (mode === state.settings.layoutMode) return;
+      // note and practice sheets read top to bottom: portrait; back to the grid, the chosen grid's own orientation
+      const grid = LAYOUTS.find((l) => l.id === state.settings.layout);
+      update({ layoutMode: mode, orientation: mode === "grid" ? grid?.orientation || state.settings.orientation : "portrait" }, opts);
+    };
+  });
+  document.querySelectorAll("#notes-per-seg [data-per]").forEach((b) => { b.onclick = () => update({ notesPer: +b.dataset.per }, opts); });
+  document.querySelectorAll("#note-style-seg [data-style]").forEach((b) => { b.onclick = () => update({ noteStyle: b.dataset.style }, opts); });
+  document.querySelectorAll("#practice-per-seg [data-per]").forEach((b) => { b.onclick = () => update({ practicePer: +b.dataset.per }, opts); });
+  const rateEdit = $("#rate-edit");
+  $("#rate-btn").onclick = () => { rateEdit.hidden = !rateEdit.hidden; $("#rate-btn").setAttribute("aria-expanded", String(!rateEdit.hidden)); };
+  document.querySelectorAll("#rate-edit [data-rate]").forEach((b) => { b.onclick = () => update({ costPerPage: +b.dataset.rate }, opts); });
+  $("#rate-input").oninput = (e) => {
+    const v = Number(e.target.value);
+    if (e.target.value !== "" && Number.isFinite(v) && v >= 0 && v <= 1000) update({ costPerPage: v }, opts);
+  };
+  $("#currency").onchange = (e) => update({ currency: CURRENCIES.includes(e.target.value) ? e.target.value : "₹" }, opts);
 }
 
 // ------------------------------------------------------------------ export
@@ -654,10 +830,12 @@ async function doExport() {
   exportAbort = new AbortController();
   const started = performance.now();
   try {
-    const { bytes, pipeline, sheets } = await exportPdf(pages, { ...state.settings, filters: withInvert(state.settings.filters), invertAll: state.settings.invert === "all", logo: state.logo, pageEdits: state.pageEdits }, {
+    const { bytes, pipeline, sheets } = await exportPdf(pages, { ...state.settings, filters: withInvert(state.settings.filters), invertAll: state.settings.invert === "all", logo: state.logo, pageEdits: state.pageEdits, protect: state.protect }, {
       pool, signal: exportAbort.signal,
       onProgress: ({ done, total, stage }) => {
-        $("#progress-bar").style.width = `${Math.round((done / total) * 100)}%`;
+        const pct = Math.round((done / total) * 100);
+        $("#progress-bar").style.width = `${pct}%`;
+        $("#progress-meter").setAttribute("aria-valuenow", pct);
         $("#progress-text").textContent = `${stage}: ${done} / ${total}`;
       },
     });
@@ -675,6 +853,7 @@ async function doExport() {
     btn.disabled = false;
     $("#progress").hidden = true;
     $("#progress-bar").style.width = "0";
+    $("#progress-meter").setAttribute("aria-valuenow", 0);
     exportAbort = null;
   }
 }
@@ -696,6 +875,22 @@ function bindLanding() {
   });
 }
 
+/** A screenshot (or a copied file) pasted anywhere on the page joins the queue. */
+let pasteCount = 0;
+function bindPaste() {
+  document.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.items || [])].filter((it) => it.kind === "file").map((it) => it.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault();
+    addFiles(files.map((f) => {
+      if (isPdf(f) || !isImage(f) || (f.name && !/^image\.\w+$/i.test(f.name))) return f;
+      const ext = IMAGE_TYPES[f.type] === "jpeg" ? "jpg" : IMAGE_TYPES[f.type] || "png";
+      return new File([f], `Pasted screenshot ${++pasteCount}.${ext}`, { type: f.type });
+    }));
+  });
+}
+
 bindLanding();
+bindPaste();
 bindControls();
 syncControls();

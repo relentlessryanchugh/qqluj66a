@@ -1,6 +1,6 @@
 // Organize PDF: reorder, rotate, delete, duplicate, insert blank pages, combine files. Undo/redo.
 import { PDFDocument, degrees } from "../../vendor/pdf-lib.esm.min.js";
-import { $, el, ICON, Thumbs, actionPanel, checkAbort, deliver, escapeHtml, formatBytes, libDoc, moveItem, nextToolsHtml, openPdfs, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=47d7c3a86e";
+import { $, el, ICON, Thumbs, actionPanel, checkAbort, deliver, escapeHtml, formatBytes, libDoc, moveItem, nextToolsHtml, openPdfs, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=65ea7e5fc4";
 
 let items = []; // { id, src, index, rot, blank?: [w, h] }
 let sel = new Set();
@@ -43,7 +43,7 @@ function node(it) {
   if (li) return li;
   const c = el("canvas");
   if (!it.blank) thumbs.watch(c, it.src, it.index);
-  const mini = (html, label, fn) => el("button", { class: "mini", type: "button", "aria-label": label, title: label, html, onclick: (e) => { e.stopPropagation(); fn(); } });
+  const mini = (icon, label, fn) => el("button", { class: "mini", type: "button", "aria-label": label, title: label, trustedHtml: icon, onclick: (e) => { e.stopPropagation(); fn(); } });
   li = el("li", { class: `pg${it.blank ? " blank" : ""}`, dataset: { id: it.id }, tabindex: 0 },
     el("span", { class: "tick" }, "✓"),
     el("div", { class: "tools" },

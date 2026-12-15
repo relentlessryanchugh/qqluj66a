@@ -1,6 +1,7 @@
 // JPG to PDF: images in order, upright (EXIF), rotated, on fit/A4/Letter pages. JPGs are embedded unchanged.
 import { PDFDocument, degrees } from "../../vendor/pdf-lib.esm.min.js";
-import { $, el, ICON, actionPanel, checkAbort, deliver, escapeHtml, formatBytes, moveItem, nextToolsHtml, segs, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=47d7c3a86e";
+import { checkImageSize } from "../engine.js?v=65ea7e5fc4";
+import { $, el, ICON, actionPanel, checkAbort, deliver, escapeHtml, formatBytes, moveItem, nextToolsHtml, segs, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=65ea7e5fc4";
 
 let items = []; // { id, file, rot, exif, w, h (as displayed before user rotation), canvas }
 let nextId = 1;
@@ -40,9 +41,10 @@ const EXIF_ROT = { 1: 0, 3: 180, 6: 90, 8: 270 }; // orientations without a mirr
 
 async function add(files) {
   document.body.style.cursor = "progress";
-  const bad = [];
+  const bad = [], tooBig = [];
   for (const file of files) {
     try {
+      await checkImageSize(file); // refuses images over 100 MP from their header, before decoding
       const bmp = await createImageBitmap(file); // decoded upright (EXIF applied)
       const k = Math.min(1, 240 / Math.max(bmp.width, bmp.height));
       const canvas = el("canvas", { width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)) });
@@ -50,12 +52,16 @@ async function add(files) {
       items.push({ id: nextId++, file, rot: 0, exif: isJpeg(file) ? await exifOrientation(file) : 1, w: bmp.width, h: bmp.height, canvas });
       bmp.close();
     } catch (err) {
+      if (err?.reason === "too-large") { tooBig.push(file.name); continue; }
       console.error(err);
       bad.push(file.name);
     }
   }
   document.body.style.cursor = "";
-  showError(bad.length ? `${bad.join(", ")} couldn't be read as ${bad.length === 1 ? "an image" : "images"}.` : "");
+  showError([
+    bad.length ? `${bad.join(", ")} couldn't be read as ${bad.length === 1 ? "an image" : "images"}.` : "",
+    tooBig.length ? `${tooBig.join(", ")} ${tooBig.length === 1 ? "is" : "are"} too large to open (over 100 megapixels).` : "",
+  ].filter(Boolean).join(" "));
   if (items.length) { showWorkspace(); render(); }
 }
 
@@ -63,7 +69,7 @@ function render() {
   $("#pages").replaceChildren(...items.map((it, i) => {
     const s = it.rot % 180 ? Math.min(it.w / it.h, it.h / it.w) : 1;
     it.canvas.style.transform = it.rot ? `rotate(${it.rot}deg) scale(${s})` : "";
-    const mini = (html, label, fn) => el("button", { class: "mini", type: "button", "aria-label": label, title: label, html, onclick: fn });
+    const mini = (icon, label, fn) => el("button", { class: "mini", type: "button", "aria-label": label, title: label, trustedHtml: icon, onclick: fn });
     return el("li", { class: "pg", dataset: { sort: "" }, title: it.file.name },
       el("div", { class: "tools" },
         mini(ICON.rotL, "Rotate left", () => { it.rot = (it.rot + 270) % 360; render(); }),

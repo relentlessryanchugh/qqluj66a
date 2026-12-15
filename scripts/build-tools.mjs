@@ -48,6 +48,8 @@ function head({ title, description, url, schema, extraCss = true }) {
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}">
@@ -99,13 +101,13 @@ const WORK = {
             <button class="btn btn-ghost small" id="reverse" type="button">Reverse</button>
             ${addBtn(t, "Add PDFs")}</div>
           <ol id="files" class="files-list"></ol>
-          <p class="hint" style="padding:12px 2px 0">Drag cards to change the order. Leave Pages empty to keep the whole file.</p>
+          <p class="hint hint-below">Drag cards to change the order. Leave Pages empty to keep the whole file.</p>
         </div>
         <aside class="work-side">
           <h2>Options</h2>
           <label class="opt"><span>File name</span><input id="outname" type="text" value="merged.pdf" spellcheck="false"></label>
           <label class="checkline"><input type="checkbox" id="pad"> Start each file on an odd page</label>
-          <p class="muted small" style="margin:0">Adds a blank page where needed so every file starts on a fresh sheet when printed double-sided.</p>
+          <p class="muted small m-0">Adds a blank page where needed so every file starts on a fresh sheet when printed double-sided.</p>
           ${sideFoot("Merge PDF")}
         </aside>`,
   "split-pdf": () => `<div class="work-main">
@@ -148,7 +150,7 @@ const WORK = {
           ${seg("format", "Format", [["jpg", "JPG"], ["png", "PNG"], ["webp", "WebP"]], "jpg")}
           ${seg("dpi", "Resolution", [["72", "72"], ["150", "150"], ["220", "220"], ["300", "300 DPI"]], "150")}
           <label class="opt" id="quality-row"><span>Quality <output id="quality-out">90</output></span><input id="quality" type="range" min="50" max="100" step="1" value="90"></label>
-          <p class="muted small" id="estimate" style="margin:4px 0 0"></p>
+          <p class="muted small mt-4" id="estimate"></p>
           ${sideFoot("Convert to JPG")}
         </aside>`,
   "jpg-to-pdf": (t) => `<div class="work-main">
@@ -156,7 +158,7 @@ const WORK = {
             <button class="btn btn-ghost small" id="sort" type="button">Sort A–Z</button>
             ${addBtn(t, "Add images")}</div>
           <ol id="pages" class="pages"></ol>
-          <p class="hint" style="padding:12px 2px 0">Drag to reorder. Use the buttons on an image to rotate or remove it.</p>
+          <p class="hint hint-below">Drag to reorder. Use the buttons on an image to rotate or remove it.</p>
         </div>
         <aside class="work-side">
           <h2>Page setup</h2>
@@ -186,7 +188,7 @@ const WORK = {
           <label class="opt"><span>Only these pages <small>(optional)</small></span><input id="only" type="text" placeholder="e.g. 3-20" spellcheck="false"><small class="err" id="only-err" hidden></small></label>
           <div class="opt-row">
             <label class="opt"><span>Font</span><select id="font"><option value="Helvetica">Sans</option><option value="HelveticaBold">Sans bold</option><option value="TimesRoman">Serif</option><option value="Courier">Mono</option></select></label>
-            <label class="opt"><span>Colour</span><input id="color" type="color" value="#3a3b44" style="height:38px;padding:3px"></label>
+            <label class="opt"><span>Colour</span><input id="color" type="color" value="#3a3b44" class="color-input"></label>
           </div>
           <label class="opt"><span>Size <output id="size-out">11</output> pt</span><input id="size" type="range" min="7" max="28" value="11"></label>
           <label class="opt"><span>Distance from edge <output id="edge-out">12</output> mm</span><input id="edge" type="range" min="4" max="30" value="12"></label>
@@ -204,15 +206,15 @@ const WORK = {
             <button class="btn btn-ghost small" id="blank" type="button">+ Blank</button>
             <button class="btn btn-ghost small" id="del" type="button">Delete</button>
             ${addBtn(t, "Add PDF")}</div>
-          <div class="work-bar" style="margin-top:-6px"><span id="count" class="muted"></span><span class="spacer"></span>
+          <div class="work-bar work-bar-tight"><span id="count" class="muted"></span><span class="spacer"></span>
             <button class="link" id="sel-all" type="button">Select all</button><button class="link" id="sel-none" type="button">Clear selection</button><button class="link" id="reverse" type="button">Reverse order</button></div>
           <ol id="pages" class="pages"></ol>
-          <p class="hint" style="padding:12px 2px 0">Drag to reorder. Click to select, Shift-click for a run, Ctrl or Cmd-click to add. Delete removes, R rotates.</p>
+          <p class="hint hint-below">Drag to reorder. Click to select, Shift-click for a run, Ctrl or Cmd-click to add. Delete removes, R rotates.</p>
         </div>
         <aside class="work-side">
           <h2>Save</h2>
           <label class="opt"><span>File name</span><input id="outname" type="text" value="organized.pdf" spellcheck="false"></label>
-          <p class="muted small" id="summary" style="margin:6px 0 0"></p>
+          <p class="muted small mt-6" id="summary"></p>
           ${sideFoot("Save PDF")}
         </aside>`,
   "crop-pdf": () => `<div class="work-main">
@@ -237,13 +239,13 @@ const WORK = {
         </aside>`,
   "invert-pdf": () => `<div class="work-main">
           <div class="work-bar">${pager}<span class="spacer"></span><span id="fname" class="muted"></span><button class="btn btn-ghost small" id="change" type="button">Change file</button></div>
-          <div class="stage2" style="grid-template-columns:1fr 1fr;gap:16px"><figure style="margin:0;text-align:center"><canvas id="before" style="max-height:52vh"></canvas><figcaption class="muted small">Original</figcaption></figure><figure style="margin:0;text-align:center"><canvas id="after" style="max-height:52vh"></canvas><figcaption class="muted small" id="after-cap">Result</figcaption></figure></div>
+          <div class="stage2 stage-pair"><figure class="cmp"><canvas id="before" class="cmp-canvas"></canvas><figcaption class="muted small">Original</figcaption></figure><figure class="cmp"><canvas id="after" class="cmp-canvas"></canvas><figcaption class="muted small" id="after-cap">Result</figcaption></figure></div>
         </div>
         <aside class="work-side">
           <h2>Direction</h2>
           ${choice("mode", [["dark", "Dark mode", "White pages turn black, for reading at night. Dark pages stay as they are."], ["light", "White background", "Dark pages turn white, to print without wasting ink."], ["all", "Invert every page", "Flip the colours of all pages."]], "dark")}
           <label class="opt"><span>Only these pages <small>(optional)</small></span><input id="only" type="text" placeholder="e.g. 2-15" spellcheck="false"><small class="err" id="only-err" hidden></small></label>
-          <p class="muted small" style="margin:4px 0 0">Printing dark lecture slides? <a href="/">Print Dark Slides</a> keeps diagrams and highlighter colours and fits up to 8 slides per sheet.</p>
+          <p class="muted small mt-4">Printing dark lecture slides? <a href="/">Print Dark Slides</a> keeps diagrams and highlighter colours and fits up to 8 slides per sheet.</p>
           ${sideFoot("Invert PDF")}
         </aside>`,
 };

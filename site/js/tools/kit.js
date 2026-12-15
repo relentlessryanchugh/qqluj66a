@@ -1,11 +1,11 @@
 // Shared pieces for the HipedUp tool pages: file intake, PDF loading, thumbnails, drag-to-reorder,
 // ranges, downloads, ZIP and the progress/result panel.
-import { openPdf, PdfOpenError, renderPage } from "../engine.js?v=47d7c3a86e";
+import { openPdf, PdfOpenError, renderPage } from "../engine.js?v=65ea7e5fc4";
 import { PDFDocument } from "../../vendor/pdf-lib.esm.min.js";
 
 export { renderPage };
-export { $, $$, el, sortable, moveItem } from "./ui.js?v=47d7c3a86e";
-import { $, $$, el } from "./ui.js?v=47d7c3a86e";
+export { $, $$, el, sortable, moveItem } from "./ui.js?v=65ea7e5fc4";
+import { $, $$, el } from "./ui.js?v=65ea7e5fc4";
 export function formatBytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
@@ -81,7 +81,7 @@ export function setupIntake({ zone, input, accept = "pdf", onFiles, onReject = (
   });
 }
 
-const OPEN_FAILURES = { password: "is password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened" };
+const OPEN_FAILURES = { password: "is password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened", "too-large": "is too large to open (over 100 megapixels)" };
 let nextSourceId = 1;
 /** Open PDFs with pdf.js. Returns { sources, errors[] }. */
 export async function openPdfs(files) {
@@ -237,6 +237,7 @@ export function actionPanel() {
         ctrl = null;
       }
     },
+    // html is built by each tool from fixed text, numbers and escapeHtml()-escaped names, never raw file names
     done(html) { result.className = "result"; result.innerHTML = html; result.hidden = false; },
     fail(text) { result.className = "result fail"; result.textContent = text; result.hidden = false; },
     clear() { result.hidden = true; },
@@ -287,7 +288,7 @@ export function displaySize(box, rot) {
 }
 
 // ------------------------------------------------------------------ after a result
-import { toolBySlug, toolHref } from "./registry.js?v=47d7c3a86e";
+import { toolBySlug, toolHref } from "./registry.js?v=65ea7e5fc4";
 /** Links to the tools that usually come next, shown under a finished result. */
 export function nextToolsHtml(slug) {
   const t = toolBySlug(slug);

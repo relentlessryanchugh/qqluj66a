@@ -1,6 +1,6 @@
 // Merge PDF: file cards in order, optional page ranges per file, pages copied as they are (pdf-lib).
 import { PDFDocument } from "../../vendor/pdf-lib.esm.min.js";
-import { $, el, ICON, actionPanel, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, moveItem, nextToolsHtml, openPdfs, parseRanges, rangesToIndices, renderPage, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=47d7c3a86e";
+import { $, el, ICON, actionPanel, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, moveItem, nextToolsHtml, openPdfs, parseRanges, rangesToIndices, renderPage, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=65ea7e5fc4";
 
 let files = []; // { src, range: "" }
 const panel = actionPanel();
@@ -23,7 +23,7 @@ function render() {
     validate(input, f);
     const li = el("li", { class: "fcard", dataset: { sort: "" } },
       el("span", { class: "order" }, i + 1),
-      el("button", { class: "mini x", type: "button", "aria-label": `Remove ${f.src.name}`, html: ICON.x, onclick: () => remove(f) }),
+      el("button", { class: "mini x", type: "button", "aria-label": `Remove ${f.src.name}`, trustedHtml: ICON.x, onclick: () => remove(f) }),
       el("div", { class: "frame" }, canvas),
       el("div", { class: "name", title: f.src.name }, f.src.name),
       el("div", { class: "meta" }, `${f.src.pageCount} page${f.src.pageCount === 1 ? "" : "s"} · ${formatBytes(f.src.size)}`),
@@ -31,7 +31,7 @@ function render() {
     if (!f.thumb) f.thumb = renderPage(f.src, 0, { width: 240 }).then((r) => r.canvas).catch(() => null);
     f.thumb.then((c) => { if (c) { canvas.width = c.width; canvas.height = c.height; canvas.getContext("2d").drawImage(c, 0, 0); } });
     return li;
-  }), el("li", {}, el("label", { class: "add-card", html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add more PDFs<input type="file" accept="application/pdf,.pdf" multiple hidden class="more">` })));
+  }), el("li", {}, el("label", { class: "add-card", trustedHtml: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add more PDFs<input type="file" accept="application/pdf,.pdf" multiple hidden class="more">` })));
   $(".more", ol).addEventListener("change", (e) => { add([...e.target.files]); e.target.value = ""; });
   const pages = files.reduce((s, f) => s + f.src.pageCount, 0);
   $("#count").textContent = `${files.length} file${files.length === 1 ? "" : "s"} · ${pages} pages`;

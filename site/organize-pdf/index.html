@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Organize PDF Pages: Reorder, Rotate and Delete Free | HipedUp</title>
   <meta name="description" content="Rearrange PDF pages with drag and drop. Rotate, delete, duplicate and add blank pages, combine several files, and undo any step. Free and private.">
@@ -18,10 +20,10 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/app.css?v=47d7c3a86e">
-  <link rel="stylesheet" href="/css/tools.css?v=47d7c3a86e">
+  <link rel="stylesheet" href="/css/app.css?v=65ea7e5fc4">
+  <link rel="stylesheet" href="/css/tools.css?v=65ea7e5fc4">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","@id":"https://hipedup.com/organize-pdf/#app","name":"Organize PDF by HipedUp","url":"https://hipedup.com/organize-pdf/","description":"Rearrange PDF pages with drag and drop. Rotate, delete, duplicate and add blank pages, combine several files, and undo any step. Free and private.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (runs in a web browser)","browserRequirements":"Requires JavaScript and a modern web browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://hipedup.com/#organization"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"HipedUp","item":"https://hipedup.com/"},{"@type":"ListItem","position":2,"name":"Tools","item":"https://hipedup.com/tools/"},{"@type":"ListItem","position":3,"name":"Organize PDF","item":"https://hipedup.com/organize-pdf/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Can I undo a change?","acceptedAnswer":{"@type":"Answer","text":"Yes. Use Undo, or press Ctrl+Z (Cmd+Z on Mac)."}},{"@type":"Question","name":"How do I change many pages at once?","acceptedAnswer":{"@type":"Answer","text":"Click to select a page, Shift-click to select a run, and Ctrl- or Cmd-click to add pages. Then rotate or delete them together."}},{"@type":"Question","name":"Does rotating reduce quality?","acceptedAnswer":{"@type":"Answer","text":"No. Rotation is stored as a page setting; the content is not re-rendered."}},{"@type":"Question","name":"Are my files uploaded?","acceptedAnswer":{"@type":"Answer","text":"No. Files are processed in your browser and never uploaded."}}]}]}</script>
-  <script type="module" src="/js/tools/organize-pdf.js?v=47d7c3a86e"></script>
+  <script type="module" src="/js/tools/organize-pdf.js?v=65ea7e5fc4"></script>
 </head>
 <body data-tool="organize-pdf">
   <header class="topbar">
@@ -62,15 +64,15 @@
             <button class="btn btn-ghost small" id="blank" type="button">+ Blank</button>
             <button class="btn btn-ghost small" id="del" type="button">Delete</button>
             <label class="btn btn-ghost small" title="Add PDF"><input id="add-input" type="file" accept="application/pdf,.pdf" multiple hidden>+ Add PDF</label></div>
-          <div class="work-bar" style="margin-top:-6px"><span id="count" class="muted"></span><span class="spacer"></span>
+          <div class="work-bar work-bar-tight"><span id="count" class="muted"></span><span class="spacer"></span>
             <button class="link" id="sel-all" type="button">Select all</button><button class="link" id="sel-none" type="button">Clear selection</button><button class="link" id="reverse" type="button">Reverse order</button></div>
           <ol id="pages" class="pages"></ol>
-          <p class="hint" style="padding:12px 2px 0">Drag to reorder. Click to select, Shift-click for a run, Ctrl or Cmd-click to add. Delete removes, R rotates.</p>
+          <p class="hint hint-below">Drag to reorder. Click to select, Shift-click for a run, Ctrl or Cmd-click to add. Delete removes, R rotates.</p>
         </div>
         <aside class="work-side">
           <h2>Save</h2>
           <label class="opt"><span>File name</span><input id="outname" type="text" value="organized.pdf" spellcheck="false"></label>
-          <p class="muted small" id="summary" style="margin:6px 0 0"></p>
+          <p class="muted small mt-6" id="summary"></p>
           <div class="side-foot">
           <button class="btn btn-primary" id="run" type="button">Save PDF</button>
           <div id="progress" class="progress" hidden><div class="bar"><span id="progress-bar"></span></div><div class="progress-row"><span id="progress-text"></span><button class="link" id="cancel" type="button">Cancel</button></div></div>

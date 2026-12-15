@@ -1,7 +1,7 @@
 // Compress PDF: drop unreachable objects, pack objects into streams, and recompress images.
 // Text and vector drawings are never touched except at "max", which rebuilds pages as images.
 import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream } from "../../vendor/pdf-lib.esm.min.js";
-import { $, el, ICON, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, setupIntake, showError, showWorkspace } from "./kit.js?v=47d7c3a86e";
+import { $, el, ICON, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, setupIntake, showError, showWorkspace } from "./kit.js?v=65ea7e5fc4";
 
 let files = []; // { src, out?: Uint8Array, kept?: bool }
 const panel = actionPanel();
@@ -31,7 +31,7 @@ function render() {
       ? el("div", { class: "size-out same" }, "Already as small as it gets: original kept")
       : el("div", { class: "size-out" }, `${formatBytes(f.out.length)} · ${Math.round((1 - f.out.length / f.src.size) * 100)}% smaller`)) : null;
     return el("li", { class: "fcard", style: { cursor: "default" } },
-      el("button", { class: "mini x", type: "button", "aria-label": `Remove ${f.src.name}`, html: ICON.x, onclick: () => { files = files.filter((x) => x !== f); closeSource(f.src); files.length ? render() : showWorkspace(false); } }),
+      el("button", { class: "mini x", type: "button", "aria-label": `Remove ${f.src.name}`, trustedHtml: ICON.x, onclick: () => { files = files.filter((x) => x !== f); closeSource(f.src); files.length ? render() : showWorkspace(false); } }),
       el("div", { class: "frame" }, canvas),
       el("div", { class: "name", title: f.src.name }, f.src.name),
       el("div", { class: "meta" }, `${f.src.pageCount} pages · ${formatBytes(f.src.size)}`), out);

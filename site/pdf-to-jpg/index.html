@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PDF to JPG: Convert PDF Pages to Images Free | HipedUp</title>
   <meta name="description" content="Convert PDF pages to JPG, PNG or WebP at up to 300 DPI. Choose pages, preview them, and download one image or a ZIP. Free and private.">
@@ -18,10 +20,10 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/app.css?v=47d7c3a86e">
-  <link rel="stylesheet" href="/css/tools.css?v=47d7c3a86e">
+  <link rel="stylesheet" href="/css/app.css?v=65ea7e5fc4">
+  <link rel="stylesheet" href="/css/tools.css?v=65ea7e5fc4">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","@id":"https://hipedup.com/pdf-to-jpg/#app","name":"PDF to JPG by HipedUp","url":"https://hipedup.com/pdf-to-jpg/","description":"Convert PDF pages to JPG, PNG or WebP at up to 300 DPI. Choose pages, preview them, and download one image or a ZIP. Free and private.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (runs in a web browser)","browserRequirements":"Requires JavaScript and a modern web browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://hipedup.com/#organization"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"HipedUp","item":"https://hipedup.com/"},{"@type":"ListItem","position":2,"name":"Tools","item":"https://hipedup.com/tools/"},{"@type":"ListItem","position":3,"name":"PDF to JPG","item":"https://hipedup.com/pdf-to-jpg/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Which resolution should I pick?","acceptedAnswer":{"@type":"Answer","text":"150 DPI is fine for screens and sharing. Use 300 DPI for printing or zooming in on detail."}},{"@type":"Question","name":"JPG or PNG?","acceptedAnswer":{"@type":"Answer","text":"JPG makes smaller files and suits photos and slides. PNG is lossless and best for text, diagrams and screenshots."}},{"@type":"Question","name":"Can I convert just one page?","acceptedAnswer":{"@type":"Answer","text":"Yes. Click only that page and it downloads as a single image."}},{"@type":"Question","name":"Are my files uploaded?","acceptedAnswer":{"@type":"Answer","text":"No. Files are processed in your browser and never uploaded."}}]}]}</script>
-  <script type="module" src="/js/tools/pdf-to-jpg.js?v=47d7c3a86e"></script>
+  <script type="module" src="/js/tools/pdf-to-jpg.js?v=65ea7e5fc4"></script>
 </head>
 <body data-tool="pdf-to-jpg">
   <header class="topbar">
@@ -63,7 +65,7 @@
           <div class="opt"><span>Format</span><div class="segs" id="format" role="radiogroup" aria-label="Format"><button type="button" role="radio" data-v="jpg" aria-checked="true">JPG</button><button type="button" role="radio" data-v="png" aria-checked="false">PNG</button><button type="button" role="radio" data-v="webp" aria-checked="false">WebP</button></div></div>
           <div class="opt"><span>Resolution</span><div class="segs" id="dpi" role="radiogroup" aria-label="Resolution"><button type="button" role="radio" data-v="72" aria-checked="false">72</button><button type="button" role="radio" data-v="150" aria-checked="true">150</button><button type="button" role="radio" data-v="220" aria-checked="false">220</button><button type="button" role="radio" data-v="300" aria-checked="false">300 DPI</button></div></div>
           <label class="opt" id="quality-row"><span>Quality <output id="quality-out">90</output></span><input id="quality" type="range" min="50" max="100" step="1" value="90"></label>
-          <p class="muted small" id="estimate" style="margin:4px 0 0"></p>
+          <p class="muted small mt-4" id="estimate"></p>
           <div class="side-foot">
           <button class="btn btn-primary" id="run" type="button">Convert to JPG</button>
           <div id="progress" class="progress" hidden><div class="bar"><span id="progress-bar"></span></div><div class="progress-row"><span id="progress-text"></span><button class="link" id="cancel" type="button">Cancel</button></div></div>

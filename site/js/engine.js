@@ -1,8 +1,8 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
-import { PDFArray, PDFDocument, PDFName, BlendMode, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { isLightPage } from "./filters.js?v=47d7c3a86e";
-import { capViewport, jpegQuality, marginPt, pickPipeline, placeSlide, renderScale, sheetSize, isMobileDevice } from "./layout.js?v=47d7c3a86e";
+import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
+import { isLightPage } from "./filters.js?v=65ea7e5fc4";
+import { capViewport, jpegQuality, layoutGeometry, marginPt, pickPipeline, placeOnSheet, renderScale, slotDecor, isMobileDevice } from "./layout.js?v=65ea7e5fc4";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -25,7 +25,9 @@ export class PdfOpenError extends Error {
 
 export async function openPdf(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const task = pdfjs.getDocument({ data: bytes.slice(), ...PDFJS_ASSETS });
+  // maxImageSize: pdf.js skips any embedded image above this many pixels instead of decoding it, so a crafted
+  // PDF cannot exhaust memory (A4 scanned at 600 dpi is 35 MP)
+  const task = pdfjs.getDocument({ data: bytes.slice(), maxImageSize: MAX_DECODE_PIXELS, ...PDFJS_ASSETS });
   let doc;
   try {
     doc = await task.promise;
@@ -57,8 +59,205 @@ export async function openPdf(file) {
   }
 }
 
-/** Render one page to an opaque white canvas. Returns { canvas, ctx }. */
-export async function renderPage(source, pageIndex, { scale = 1, width = null, canvas = null, intent = "display" } = {}) {
+// ------------------------------------------------------------------ photos and screenshots
+export const IMAGE_TYPES = { "image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp" };
+const MAX_IMAGE_SIDE = 3200; // a 12 MP phone photo is decoded at most this big: enough for A4 at ~270 dpi
+const MAX_IMAGE_PIXELS = 8e6;
+/** Largest image (or image inside a PDF) that is decoded at all: about 400 MB of pixels. Bigger ones are refused
+ * from their header before any decoding, so a small file that declares a huge size cannot freeze the tab. */
+export const MAX_DECODE_PIXELS = 100e6;
+
+/** Format and pixel size from the file header, without decoding: { format, width, height }, or null when the
+ * header is not one of JPEG, PNG, WebP, GIF or BMP or is cut short. */
+export function imageHeader(b) {
+  if (!b || b.length < 30) return null;
+  const be16 = (p) => (b[p] << 8) | b[p + 1], le16 = (p) => b[p] | (b[p + 1] << 8);
+  const le24 = (p) => b[p] | (b[p + 1] << 8) | (b[p + 2] << 16);
+  const be32 = (p) => ((b[p] << 24) >>> 0) + (b[p + 1] << 16) + (b[p + 2] << 8) + b[p + 3];
+  const le32 = (p) => b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24);
+  const format = sniffImage(b);
+  const out = (width, height) => ({ format, width, height });
+  if (format === "png") return out(be32(16), be32(20));
+  if (format === "jpeg") {
+    for (let p = 2; p + 9 < b.length;) {
+      if (b[p] !== 0xff) return null;
+      const m = b[p + 1];
+      if (m === 0xff) { p++; continue; } // fill byte
+      if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) { p += 2; continue; } // markers without a length
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return out(be16(p + 7), be16(p + 5)); // SOFn
+      if (m === 0xd9 || m === 0xda) return null; // image data before any frame header
+      p += 2 + be16(p + 2);
+    }
+    return null;
+  }
+  if (format === "webp") {
+    const chunk = String.fromCharCode(b[12], b[13], b[14], b[15]);
+    if (chunk === "VP8X") return out(1 + le24(24), 1 + le24(27));
+    if (chunk === "VP8L") return out(1 + (b[21] | ((b[22] & 0x3f) << 8)), 1 + ((b[22] >> 6) | (b[23] << 2) | ((b[24] & 0x0f) << 10)));
+    if (chunk === "VP8 ") return out(le16(26) & 0x3fff, le16(28) & 0x3fff);
+    return null;
+  }
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return { format: "gif", width: le16(6), height: le16(8) };
+  if (b[0] === 0x42 && b[1] === 0x4d) return { format: "bmp", width: Math.abs(le32(18)), height: Math.abs(le32(22)) };
+  return null;
+}
+
+/** Pixel size of any image the browser can open, checked before decoding: from the header when this file knows the
+ * format, otherwise from an <img> that has read only its metadata. Throws PdfOpenError("too-large") above
+ * MAX_DECODE_PIXELS and PdfOpenError("unreadable") when no size can be found. */
+export async function checkImageSize(blob, bytes = null) {
+  bytes ??= new Uint8Array(await blob.arrayBuffer());
+  let size = imageHeader(bytes);
+  if (!size) {
+    const url = URL.createObjectURL(blob);
+    try {
+      size = await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  if (!size || !size.width || !size.height) throw new PdfOpenError("unreadable");
+  if (size.width * size.height > MAX_DECODE_PIXELS) throw new PdfOpenError("too-large");
+  return size;
+}
+
+function sniffImage(b) {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpeg";
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "png";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "webp";
+  return null;
+}
+
+/** EXIF orientation (1–8) of a JPEG, 1 when it has none. */
+export function jpegOrientation(b) {
+  let p = 2;
+  while (p + 4 < b.length && b[p] === 0xff) {
+    const marker = b[p + 1], len = (b[p + 2] << 8) | b[p + 3];
+    if (marker === 0xda || marker === 0xd9) break;
+    if (marker === 0xe1 && b[p + 4] === 0x45 && b[p + 5] === 0x78 && b[p + 6] === 0x69 && b[p + 7] === 0x66) {
+      const t = p + 10, le = b[t] === 0x49;
+      const u16 = (o) => (le ? b[t + o] | (b[t + o + 1] << 8) : (b[t + o] << 8) | b[t + o + 1]);
+      const u32 = (o) => (le ? (b[t + o] | (b[t + o + 1] << 8) | (b[t + o + 2] << 16)) + b[t + o + 3] * 2 ** 24 : b[t + o] * 2 ** 24 + ((b[t + o + 1] << 16) | (b[t + o + 2] << 8) | b[t + o + 3]));
+      const ifd = u32(4), n = u16(ifd);
+      for (let i = 0; i < n; i++) {
+        const e = ifd + 2 + i * 12;
+        if (t + e + 10 > b.length) break;
+        if (u16(e) === 0x0112) { const v = u16(e + 8); return v >= 1 && v <= 8 ? v : 1; }
+      }
+      return 1;
+    }
+    p += 2 + len;
+  }
+  return 1;
+}
+
+/** Decode an image with its EXIF rotation applied (createImageBitmap, or an <img> where that option is missing). */
+/** Decode upright (EXIF applied). With w and h, the browser decodes straight to that size, so a big photo never
+ * occupies its full resolution in memory. */
+async function decodeImage(blob, w = 0, h = 0) {
+  if (typeof createImageBitmap === "function") {
+    const size = w && h ? { resizeWidth: w, resizeHeight: h, resizeQuality: "high" } : {};
+    try { return await createImageBitmap(blob, { imageOrientation: "from-image", ...size }); } catch { /* option unsupported: try plainer ways */ }
+    try { return await createImageBitmap(blob); } catch { /* fall through to <img> */ }
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Open a JPG, PNG or WebP as a one-page source, sized so the default sharpness renders it at its own resolution. */
+export async function openImage(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const format = sniffImage(bytes);
+  if (!format) throw new PdfOpenError("unreadable");
+  const blob = new Blob([bytes], { type: `image/${format}` });
+  const head = await checkImageSize(blob, bytes); // refuses decompression bombs before decoding
+  const orientation = format === "jpeg" ? jpegOrientation(bytes) : 1;
+  const [w0, h0] = orientation >= 5 ? [head.height, head.width] : [head.width, head.height]; // 5–8 turn the photo a quarter
+  const k = Math.min(1, MAX_IMAGE_SIDE / Math.max(w0, h0), Math.sqrt(MAX_IMAGE_PIXELS / (w0 * h0)));
+  const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+  let pic;
+  try {
+    pic = await decodeImage(blob, w, h); // proves the file decodes, at the small size only
+  } catch (err) {
+    throw new PdfOpenError("unreadable", err);
+  }
+  const ok = pic.width > 0 && pic.height > 0;
+  pic.close?.();
+  if (!ok) throw new PdfOpenError("unreadable");
+  return {
+    kind: "image", name: file.name, size: file.size, bytes, format, orientation,
+    pixelSize: [w, h], pageCount: 1, pageSizes: [[w / 2, h / 2]],
+  };
+}
+
+/** Draw an image source onto a white canvas at the requested size (the same contract as a PDF page). */
+async function renderImage(source, { scale = 1, width = null, canvas = null }) {
+  const [pw, ph] = source.pageSizes[0];
+  const s = width ? width / pw : scale;
+  const cap = capViewport(pw * s, ph * s);
+  canvas ??= document.createElement("canvas");
+  canvas.width = Math.max(1, cap.w);
+  canvas.height = Math.max(1, cap.h);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true, alpha: false });
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const pic = await decodeImage(new Blob([source.bytes], { type: `image/${source.format}` }), canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(pic, 0, 0, canvas.width, canvas.height);
+  pic.close?.();
+  return { canvas, ctx, rotation: 0, imageBoxes: [] };
+}
+
+const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+
+/**
+ * Where the page paints raster images, in pixels of the rendered canvas, read from pdf.js's operator
+ * list (CTM tracked through save/restore, form XObjects and transparency groups). Keep diagrams uses
+ * them to protect pictures that have no light box of their own. Best effort: [] on any failure.
+ */
+async function imageBoxes(page, viewport, intent) {
+  try {
+    const { fnArray, argsArray } = await page.getOperatorList({ intent });
+    const O = pdfjs.OPS, stack = [], boxes = [];
+    let m = [1, 0, 0, 1, 0, 0];
+    for (let i = 0; i < fnArray.length; i++) {
+      const fn = fnArray[i], args = argsArray[i];
+      if (fn === O.save) stack.push(m);
+      else if (fn === O.restore) m = stack.pop() || m;
+      else if (fn === O.transform) m = mul(m, args);
+      else if (fn === O.paintFormXObjectBegin) { stack.push(m); if (Array.isArray(args?.[0]) && args[0].length === 6) m = mul(m, args[0]); }
+      else if (fn === O.paintFormXObjectEnd) m = stack.pop() || m;
+      else if (fn === O.beginGroup) { stack.push(m); const g = args?.[0]; if (Array.isArray(g?.matrix) && g.matrix.length === 6) m = mul(m, g.matrix); }
+      else if (fn === O.endGroup) m = stack.pop() || m;
+      else if (fn === O.paintImageXObject || fn === O.paintInlineImageXObject) {
+        const t = mul(viewport.transform, m);
+        const xs = [t[4], t[0] + t[4], t[2] + t[4], t[0] + t[2] + t[4]], ys = [t[5], t[1] + t[5], t[3] + t[5], t[1] + t[3] + t[5]];
+        boxes.push({ x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+      }
+    }
+    return boxes;
+  } catch (err) {
+    console.warn("Could not read the page's images", err);
+    return [];
+  }
+}
+
+/** Render one page to an opaque white canvas. Returns { canvas, ctx, rotation, imageBoxes } (imageBoxes only with images: true). */
+export async function renderPage(source, pageIndex, { scale = 1, width = null, canvas = null, intent = "display", images = false } = {}) {
+  if (source.kind === "image") return renderImage(source, { scale, width, canvas });
   const page = await source.doc.getPage(pageIndex + 1);
   const base = page.getViewport({ scale: 1 });
   let viewport = page.getViewport({ scale: width ? width / base.width : scale });
@@ -71,8 +270,9 @@ export async function renderPage(source, pageIndex, { scale = 1, width = null, c
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvas, canvasContext: ctx, viewport, intent }).promise;
+  const boxes = images ? await imageBoxes(page, viewport, intent) : null; // before cleanup: reuses the operator list just rendered
   page.cleanup();
-  return { canvas, ctx, rotation: page.rotate };
+  return { canvas, ctx, rotation: page.rotate, imageBoxes: boxes };
 }
 
 // ------------------------------------------------------------------ filter pool
@@ -88,7 +288,7 @@ export class FilterPool {
     for (let i = 0; i < size; i++) this.#spawn();
   }
   #spawn() {
-    const w = new Worker(new URL("./filter-worker.js?v=47d7c3a86e", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./filter-worker.js?v=65ea7e5fc4", import.meta.url), { type: "module" });
     w.onmessage = (e) => {
       const job = this.busy.get(w);
       this.busy.delete(w);
@@ -155,9 +355,10 @@ function canvasToBytes(canvas, png, quality) {
   });
 }
 
-function filterMessage(settings, pageEdit) {
+function filterMessage(settings, pageEdit, imageBoxes = null) {
   return {
     filters: settings.filters,
+    imageBoxes,
     invertAll: !!settings.invertAll,
     preserveImages: settings.preserve,
     inkWeight: settings.ink,
@@ -167,7 +368,23 @@ function filterMessage(settings, pageEdit) {
 }
 
 function hasEdit(edit) {
-  return !!edit && ((edit.invertMode && edit.invertMode !== "auto") || edit.brightnessOffset || edit.contrastOffset);
+  return !!edit && ((edit.invertMode && edit.invertMode !== "auto") || edit.brightnessOffset || edit.contrastOffset || edit.regions?.length);
+}
+
+/** Per-page edit plus the Protect Area boxes that apply to the page (they only matter when a style changes pixels). */
+function editFor(settings, page) {
+  const key = `${page.source.id}:${page.index}`;
+  const edit = (settings.pageEdits || {})[key];
+  const regions = settings.filters.length && edit?.invertMode !== "keep-original" ? protectRegions(settings.protect, key) : [];
+  return regions.length ? { ...(edit || {}), regions } : edit;
+}
+
+/** Protect Area boxes (fractions of the page) for one page, as the worker's "preserve" regions (percent). */
+export function protectRegions(boxes, key) {
+  return (boxes || []).filter((b) => !b.page || b.page === key).map((b) => ({
+    action: "preserve", shape: b.shape === "ellipse" ? "ellipse" : "rectangle",
+    x: b.x * 100, y: b.y * 100, width: b.width * 100, height: b.height * 100,
+  }));
 }
 
 /**
@@ -176,9 +393,8 @@ function hasEdit(edit) {
  */
 export async function exportPdf(pages, settings, { pool, onProgress = () => {}, signal } = {}) {
   const { rows, cols } = settings;
-  if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1) throw new Error(`Invalid layout: ${rows} × ${cols} slides per sheet`);
-  const edits = settings.pageEdits || {};
-  const anyEdits = pages.some((p) => hasEdit(edits[`${p.source.id}:${p.index}`]));
+  if ((settings.layoutMode || "grid") === "grid" && (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1)) throw new Error(`Invalid layout: ${rows} × ${cols} slides per sheet`);
+  const anyEdits = pages.some((p) => hasEdit(editFor(settings, p)));
   let pipeline = pickPipeline(settings.filters, settings.preserve, anyEdits);
   let libs = null;
   if (pipeline === "vector") {
@@ -187,10 +403,9 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
   }
 
   const out = await PDFDocument.create();
-  const sheet = sheetSize(settings.paper, settings.orientation);
-  const per = rows * cols;
-  const geom = { sheet, rows, cols, marginMm: settings.margin, order: settings.order };
-  const sheets = Math.ceil(pages.length / per);
+  const geom = layoutGeometry(settings);
+  geom.font = geom.mode === "practice" ? await out.embedFont(StandardFonts.Helvetica) : null;
+  const sheets = Math.ceil(pages.length / geom.per);
 
   if (pipeline === "vector") await placeVector(out, pages, libs, settings, geom, { onProgress, signal });
   else await placeRaster(out, pages, settings, geom, { pool, onProgress, signal });
@@ -205,7 +420,7 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
 async function loadVectorSources(pages) {
   const libs = new Map();
   for (const { source } of pages) {
-    if (libs.has(source.id)) continue;
+    if (libs.has(source.id) || source.kind === "image") continue;
     const lib = await PDFDocument.load(source.bytes, { ignoreEncryption: true });
     if (lib.isEncrypted) return null;
     libs.set(source.id, lib);
@@ -215,12 +430,19 @@ async function loadVectorSources(pages) {
 
 /** Embed the original pages (text stays vector). Invert and logo removal are drawn over each page. */
 async function placeVector(out, pages, libs, settings, geom, { onProgress, signal }) {
-  const per = geom.rows * geom.cols;
+  const per = geom.per;
   const invert = settings.filters.includes("invert");
   let sheetPage = null;
   for (let n = 0; n < pages.length; n++) {
     if (signal?.aborted) throw abortError("Export cancelled");
     const { source, index } = pages[n];
+    const k = n % per;
+    if (k === 0) sheetPage = out.addPage(geom.sheet);
+    if (source.kind === "image") {
+      await placeImageVector(out, sheetPage, source, k, settings, geom, invert);
+      if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
+      continue;
+    }
     const src = libs.get(source.id).getPage(index);
     const box = visibleBox(src);
     const rot = pageRotation(src);
@@ -231,16 +453,42 @@ async function placeVector(out, pages, libs, settings, geom, { onProgress, signa
     if (settings.logo) drawLogo(src, displayBoxToUser(box, rot, settings.logo), settings.logo.shape);
     const embedded = await out.embedPage(src, { left: box.x, bottom: box.y, right: box.x + box.width, top: box.y + box.height });
     const sideways = rot === 90 || rot === 270;
-    const k = n % per;
-    if (k === 0) sheetPage = out.addPage(geom.sheet);
-    const pl = placeSlide(k, sideways ? embedded.height : embedded.width, sideways ? embedded.width : embedded.height, geom);
+    const pl = placeOnSheet(k, sideways ? embedded.height : embedded.width, sideways ? embedded.width : embedded.height, geom);
     const fit = pl.width / (sideways ? embedded.height : embedded.width);
     // pdf-lib rotates counter-clockwise about (x, y); /Rotate turns the page clockwise
     const anchor = { 0: [pl.x, pl.y], 90: [pl.x, pl.y + pl.height], 180: [pl.x + pl.width, pl.y + pl.height], 270: [pl.x + pl.width, pl.y] }[rot];
     sheetPage.drawPage(embedded, { x: anchor[0], y: anchor[1], width: embedded.width * fit, height: embedded.height * fit, rotate: degrees(-rot) });
-    if (settings.cutLines) drawCutLines(sheetPage, pl, geom);
+    drawDecor(sheetPage, pl, geom);
     if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
   }
+}
+
+/**
+ * A photo or screenshot in the vector (Original) export: a JPEG without EXIF rotation and any PNG are
+ * embedded byte for byte; a rotated JPEG or a WebP is drawn upright and stored as a high-quality JPEG.
+ * Smart Invert and the logo box are drawn over its slot, as they are over a PDF page.
+ */
+async function placeImageVector(out, sheetPage, source, k, settings, geom, invert) {
+  let im;
+  if (source.format === "jpeg" && source.orientation === 1) im = await out.embedJpg(source.bytes);
+  else if (source.format === "png") im = await out.embedPng(source.bytes);
+  else {
+    const { canvas } = await renderImage(source, { width: source.pixelSize[0] });
+    im = await out.embedJpg(await canvasToBytes(canvas, false, 0.95));
+    canvas.width = canvas.height = 0;
+  }
+  const [pw, ph] = source.pageSizes[0];
+  const pl = placeOnSheet(k, pw, ph, geom);
+  sheetPage.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
+  if (invert && (settings.invertAll || !(await isLightSourcePage(source, 0)))) {
+    sheetPage.drawRectangle({ x: pl.x, y: pl.y, width: pl.width, height: pl.height, color: rgb(1, 1, 1), blendMode: BlendMode.Difference });
+  }
+  if (settings.logo) {
+    const L = settings.logo;
+    const r = { x: pl.x + (L.x / 100) * pl.width, y: pl.y + (1 - (L.y + L.height) / 100) * pl.height, width: (L.width / 100) * pl.width, height: (L.height / 100) * pl.height };
+    drawLogo(sheetPage, r, L.shape);
+  }
+  drawDecor(sheetPage, pl, geom);
 }
 
 /** The part of the page a viewer shows: CropBox clipped to MediaBox, as pdf.js renders it. */
@@ -296,8 +544,7 @@ async function isLightSourcePage(source, index) {
  * at a few page images however many slides share a sheet.
  */
 async function placeRaster(out, pages, settings, geom, { pool, onProgress, signal }) {
-  const edits = settings.pageEdits || {};
-  const per = geom.rows * geom.cols;
+  const per = geom.per;
   const scale = renderScale(pages.length, settings.dpi, isMobileDevice());
   const png = settings.filters.includes("threshold");
   const q = jpegQuality(settings.dpi);
@@ -316,21 +563,23 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
     const im = png ? await out.embedPng(bytes) : await out.embedJpg(bytes);
     const k = placed % per;
     if (k === 0) sheetPage = out.addPage(geom.sheet);
-    const pl = placeSlide(k, im.width, im.height, geom);
+    const pl = placeOnSheet(k, im.width, im.height, geom);
     sheetPage.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
-    if (settings.cutLines) drawCutLines(sheetPage, pl, geom);
+    drawDecor(sheetPage, pl, geom);
     placed++;
     onProgress({ done: placed, total: pages.length, stage: "Processing pages" });
     if (k === per - 1) await new Promise((r) => setTimeout(r, 0)); // let the page breathe between sheets
   };
   try {
-    for (const { source, index } of pages) {
+    for (const page of pages) {
+      const { source, index } = page;
       if (signal?.aborted) throw abortError("Export cancelled");
-      const { ctx, canvas } = await renderPage(source, index, { scale, canvas: work, intent: "print" });
+      const keepImages = settings.preserve && settings.filters.includes("invert");
+      const { ctx, canvas, imageBoxes: boxes } = await renderPage(source, index, { scale, canvas: work, intent: "print", images: keepImages });
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const edit = edits[`${source.id}:${index}`];
+      const edit = editFor(settings, page);
       const filter = settings.filters.length || settings.logo || hasEdit(edit);
-      inFlight.push(filter ? pool.run(img, filterMessage(settings, hasEdit(edit) ? edit : null), { transfer: true }) : Promise.resolve(img));
+      inFlight.push(filter ? pool.run(img, filterMessage(settings, hasEdit(edit) ? edit : null, boxes), { transfer: true }) : Promise.resolve(img));
       if (inFlight.length > pool.size) await placeNext(); // one page past the pool keeps rendering overlapped with filtering
     }
     while (inFlight.length) await placeNext();
@@ -341,11 +590,18 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
   }
 }
 
-function drawCutLines(page, pl, geom) {
-  const { cell } = pl;
-  const grey = rgb(0.75, 0.75, 0.78);
-  if (pl.row < geom.rows - 1) page.drawLine({ start: { x: cell.x, y: cell.y }, end: { x: cell.x + cell.w, y: cell.y }, thickness: 0.4, color: grey, dashArray: [3, 3] });
-  if (pl.col < geom.cols - 1) page.drawLine({ start: { x: cell.x + cell.w, y: cell.y }, end: { x: cell.x + cell.w, y: cell.y + cell.h }, thickness: 0.4, color: grey, dashArray: [3, 3] });
+/** Cut lines, note rules or dots, frames and the rough-work divider of one slot, as vector strokes. */
+function drawDecor(page, pl, geom) {
+  for (const d of slotDecor(pl, geom)) {
+    const color = rgb(d.g, d.g, d.g);
+    if (d.t === "line") {
+      page.drawLine({ start: { x: d.x1, y: d.y1 }, end: { x: d.x2, y: d.y2 }, thickness: d.w, color, dashArray: d.dash || undefined, lineCap: d.cap === "round" ? LineCapStyle.Round : undefined });
+    } else if (d.t === "rect") {
+      page.drawRectangle({ x: d.x, y: d.y, width: d.w, height: d.h, borderColor: color, borderWidth: d.lw });
+    } else if (d.t === "text" && geom.font) {
+      page.drawText(d.text, { x: d.x, y: d.y, size: d.size, font: geom.font, color });
+    }
+  }
 }
 
 /** "n / total" centred in the bottom margin, sized to fit it, so it never touches a slide. */
