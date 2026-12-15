@@ -1,6 +1,6 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, protectRegions, renderPage } from "./engine.js?v=65ea7e5fc4";
-import { INK_WINDOW } from "./filters.js?v=65ea7e5fc4";
-import { LAYOUTS, LAYOUT_MODES, NOTE_STYLES, PAPER, PRESETS, isMobileDevice, layoutGeometry, marginPt, paperSavings, placeOnSheet, presetFor, renderScale, slotDecor } from "./layout.js?v=65ea7e5fc4";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, protectRegions, renderPage } from "./engine.js?v=5a49f73dba";
+import { INK_WINDOW } from "./filters.js?v=5a49f73dba";
+import { NOTE_FILLS, PAPER, PER_PAGE, PRESETS, chosenTemplate, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetFor, renderScale, resolveLayout, sheetDecor, slotDecor, templateById, templatesFor } from "./layout.js?v=5a49f73dba";
 
 const $ = (sel) => document.querySelector(sel);
 const STORE_KEY = "settings.v1";
@@ -14,9 +14,10 @@ const INVERT_HINTS = {
 };
 const DEFAULTS = {
   filters: [...PRESETS.color.filters], invert: "auto", preserve: true, ink: "fine",
-  paper: "a4", layout: "1", rows: 1, cols: 1, orientation: "landscape", margin: 5, order: "horizontal",
+  paper: "a4", perPage: "1", rows: 2, cols: 3, orientation: "landscape", margin: 5, order: "horizontal",
   dpi: 200, cutLines: false, pageNumbers: false,
-  layoutMode: "grid", notesPer: 3, noteStyle: "ruled", practicePer: 2, costPerPage: 2, currency: "₹",
+  // templates: the card chosen for each count and orientation, e.g. { "4-portrait": "p4-notes-right" }
+  templates: {}, notesFill: "ruled", notesHeader: true, costPerPage: 2, currency: "₹",
 };
 const CURRENCIES = ["₹", "$", "€", "£", "Rs"];
 
@@ -42,7 +43,8 @@ function loadSettings() {
 
 /** Saved settings come from storage anyone can edit: keep each valid value, default the rest. */
 function sanitizeSettings(saved) {
-  const s = saved && typeof saved === "object" ? saved : {};
+  const raw = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  const s = { ...raw, ...migrateLayout(raw) };
   const oneOf = (v, allowed) => (allowed.includes(v) ? v : undefined);
   const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : undefined);
   const num = (v, lo, hi) => (typeof v === "number" && v >= lo && v <= hi ? v : undefined);
@@ -54,7 +56,8 @@ function sanitizeSettings(saved) {
     preserve: bool(s.preserve),
     ink: oneOf(s.ink, Object.keys(INK_WINDOW)),
     paper: oneOf(s.paper, Object.keys(PAPER)),
-    layout: oneOf(s.layout, [...LAYOUTS.map((l) => l.id), "custom"]),
+    perPage: oneOf(s.perPage, PER_PAGE),
+    templates: cleanTemplates(s.templates),
     rows: int(s.rows, 1, 8),
     cols: int(s.cols, 1, 8),
     orientation: oneOf(s.orientation, ["portrait", "landscape"]),
@@ -63,19 +66,47 @@ function sanitizeSettings(saved) {
     dpi: num(s.dpi, 100, 300),
     cutLines: bool(s.cutLines),
     pageNumbers: bool(s.pageNumbers),
-    layoutMode: oneOf(s.layoutMode, LAYOUT_MODES),
-    notesPer: oneOf(s.notesPer, [3, 4]),
-    noteStyle: oneOf(s.noteStyle, NOTE_STYLES),
-    practicePer: oneOf(s.practicePer, [2, 4]),
+    notesFill: oneOf(s.notesFill, NOTE_FILLS),
+    notesHeader: bool(s.notesHeader),
     costPerPage: num(s.costPerPage, 0, 1000),
     currency: oneOf(s.currency, CURRENCIES),
   };
-  // a grid is only kept whole: one bad dimension resets the layout
-  if (clean.rows === undefined || clean.cols === undefined) clean.rows = clean.cols = clean.layout = clean.orientation = undefined;
+  // a custom grid is only kept whole: one bad dimension resets it
+  if (clean.rows === undefined || clean.cols === undefined) { clean.rows = clean.cols = undefined; if (clean.perPage === "custom") clean.perPage = undefined; }
   const out = { ...DEFAULTS, filters: [...DEFAULTS.filters] };
   for (const [k, v] of Object.entries(clean)) if (v !== undefined) out[k] = v;
   return out;
 }
+/** Only known cards, filed under their own count and orientation. */
+function cleanTemplates(t) {
+  const out = {};
+  if (!t || typeof t !== "object" || Array.isArray(t)) return out;
+  for (const [key, id] of Object.entries(t)) {
+    const tpl = typeof id === "string" ? templateById(id) : null;
+    if (tpl && key === `${tpl.slidesPerPage}-${tpl.orientation}`) out[key] = id;
+  }
+  return out;
+}
+
+/** Saves from before the layout cards: grid chips, Note-Taking and Question Practice become a count and a card. */
+function migrateLayout(s) {
+  if (s.perPage !== undefined) return {};
+  if (s.layoutMode === "notes") {
+    const n = s.notesPer === 4 ? 4 : 3;
+    return { perPage: String(n), orientation: "portrait", templates: { [`${n}-portrait`]: n === 4 ? "p4-notes-right" : "p3-notes-right" }, notesFill: s.noteStyle === "dots" ? "dots" : "ruled" };
+  }
+  if (s.layoutMode === "practice") {
+    if (s.practicePer !== 4) return { perPage: "2", orientation: "portrait", templates: { "2-portrait": "p2-practice" }, notesFill: "blank" };
+    return { perPage: "4", orientation: "portrait", templates: { "4-portrait": s.order === "vertical" ? "p4-2x2-lines-col" : "p4-2x2-lines" }, notesFill: "blank" };
+  }
+  const OLD = { 1: "1", 2: "2", 3: "3", 4: "4", "4g": "4", 6: "6", 8: "8", custom: "custom" };
+  const perPage = typeof s.layout === "string" && Object.hasOwn(OLD, s.layout) ? OLD[s.layout] : null;
+  if (!perPage) return {};
+  const out = { perPage };
+  if (s.layout === "4" && s.orientation !== "landscape") out.templates = { "4-portrait": "p4-stacked" };
+  return out;
+}
+
 function saveSettings() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(state.settings));
@@ -457,11 +488,9 @@ function syncControls() {
   const inkOn = s.filters.includes("threshold"); // ink weight only applies to Black & White
   $("#ink-seg").classList.toggle("disabled", !inkOn);
   for (const b of $("#ink-seg").querySelectorAll("button")) b.disabled = !inkOn;
-  document.querySelectorAll("#layout-chips .chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.layout === s.layout)));
   $("#rows").value = s.rows;
   $("#cols").value = s.cols;
   $("#paper").value = s.paper;
-  $("#orientation").value = s.orientation;
   $("#order").value = s.order;
   $("#margin").value = s.margin;
   $("#margin-out").textContent = `${Number(s.margin).toFixed(1)} mm on every side`;
@@ -474,15 +503,6 @@ function syncControls() {
 
 function bindControls() {
   renderPresetCards();
-  $("#layout-chips").replaceChildren(...LAYOUTS.map((l) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "chip";
-    b.dataset.layout = l.id;
-    b.textContent = l.label;
-    b.onclick = () => update({ layout: l.id, rows: l.rows, cols: l.cols, orientation: l.orientation }, { preview: false });
-    return b;
-  }));
   document.querySelectorAll("[data-filter]").forEach((cb) => {
     cb.onchange = () => {
       const f = new Set(state.settings.filters);
@@ -494,10 +514,9 @@ function bindControls() {
   $("#preserve").onchange = (e) => update({ preserve: e.target.checked }, { presets: true });
   document.querySelectorAll("#ink-seg [data-ink]").forEach((b) => { b.onclick = () => update({ ink: b.dataset.ink }, { presets: true }); });
   const clampInt = (v) => Math.min(8, Math.max(1, Math.round(Number(v) || 1)));
-  $("#rows").onchange = (e) => update({ rows: clampInt(e.target.value), layout: "custom" }, { preview: false });
-  $("#cols").onchange = (e) => update({ cols: clampInt(e.target.value), layout: "custom" }, { preview: false });
+  $("#rows").onchange = (e) => update({ rows: clampInt(e.target.value), perPage: "custom" }, { preview: false });
+  $("#cols").onchange = (e) => update({ cols: clampInt(e.target.value), perPage: "custom" }, { preview: false });
   $("#paper").onchange = (e) => update({ paper: e.target.value }, { preview: false });
-  $("#orientation").onchange = (e) => update({ orientation: e.target.value, layout: "custom" }, { preview: false });
   $("#order").onchange = (e) => update({ order: e.target.value }, { preview: false });
   $("#margin").oninput = (e) => update({ margin: Number(e.target.value) }, { preview: false });
   $("#cut-lines").onchange = (e) => update({ cutLines: e.target.checked }, { preview: false });
@@ -713,37 +732,95 @@ function bindAreaTools() {
 }
 
 // ------------------------------------------------------------------ sheet preview
-function drawSheetPreview() {
-  const s = state.settings;
-  const svg = $("#sheet-svg");
-  const g = layoutGeometry(s);
-  const included = state.pages.filter((p) => p.include);
-  const first = (included[0] || state.pages[0])?.size;
-  const aspect = first ? first[0] / first[1] : 16 / 9;
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, v);
+  return n;
+}
+
+/** Width ÷ height of the first slide that will print (16:9 before any file is open). */
+function deckAspect() {
+  const first = (state.pages.find((p) => p.include) || state.pages[0])?.size;
+  return first ? first[0] / first[1] : 16 / 9;
+}
+
+/**
+ * A sheet as SVG nodes, drawn from the very placement and shapes the PDF writer uses (layout.js), so a card,
+ * the live preview and the printed page always match. SVG is y-down: y becomes H - y.
+ * mini: the small card version (no margin line, every third note line, strokes in screen pixels).
+ */
+function sheetNodes(g, aspect, { mini = false } = {}) {
   const [W, H] = g.sheet;
-  const ns = "http://www.w3.org/2000/svg";
-  const el = (tag, attrs) => { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, v); return n; };
-  svg.setAttribute("viewBox", `-6 -6 ${W + 12} ${H + 12}`);
-  // colours come from the theme (css/app.css .sheet-*)
-  const nodes = [el("rect", { class: "sheet-paper", x: 0, y: 0, width: W, height: H, "stroke-width": 2, rx: 3 })];
-  const m = marginPt(s.margin);
-  nodes.push(el("rect", { class: "sheet-margin", x: m, y: m, width: W - 2 * m, height: H - 2 * m, "stroke-dasharray": "6 5", "stroke-width": 1.2 }));
+  const px = (w) => ({ "stroke-width": w, "vector-effect": "non-scaling-stroke" });
+  const nodes = [svgEl("rect", { class: "sheet-paper", x: 0, y: 0, width: W, height: H, rx: mini ? 14 : 3, ...px(mini ? 1 : 1.5) })];
+  if (!mini) {
+    const m = marginPt(g.marginMm);
+    nodes.push(svgEl("rect", { class: "sheet-margin", x: m, y: m, width: W - 2 * m, height: H - 2 * m, "stroke-dasharray": "6 5", ...px(1) }));
+  }
+  for (const d of sheetDecor(g, { mini })) {
+    if (d.t === "rect") nodes.push(svgEl("rect", { class: "sheet-zone", x: d.x, y: H - d.y - d.h, width: d.w, height: d.h, rx: d.r || 0, ...px(mini ? 1 : 1.2) }));
+    else if (d.t === "line") nodes.push(svgEl("line", { class: d.fill ? "sheet-fill" : "sheet-decor", x1: d.x1, y1: H - d.y1, x2: d.x2, y2: H - d.y2, "stroke-dasharray": d.dash ? d.dash.join(" ") : null, "stroke-linecap": d.cap || null, ...px(d.cap ? (mini ? 1.6 : 2) : 1) }));
+    else if (d.t === "text" && !mini) { const t = svgEl("text", { class: "sheet-num", x: d.x, y: H - d.y, "font-size": 11, "font-family": "system-ui" }); t.textContent = d.text; nodes.push(t); }
+  }
   for (let k = 0; k < g.per; k++) {
     const pl = placeOnSheet(k, aspect * 100, 100, g);
-    // the same vector shapes the PDF gets (lines, dots, frames), drawn a little stronger to read at this size
-    for (const d of slotDecor(pl, g)) {
-      if (d.t === "line") nodes.push(el("line", { class: "sheet-decor", x1: d.x1, y1: H - d.y1, x2: d.x2, y2: H - d.y2, "stroke-width": Math.max(1, d.w * 1.6), "stroke-dasharray": d.dash ? d.dash.join(" ") : null, "stroke-linecap": d.cap || null }));
-      else if (d.t === "text") { const t = el("text", { class: "sheet-num", x: d.x, y: H - d.y, "font-size": 9, "font-family": "system-ui" }); t.textContent = d.text; nodes.push(t); }
-    }
-    nodes.push(el("rect", { class: "sheet-slot", x: pl.x, y: H - pl.y - pl.height, width: pl.width, height: pl.height, "stroke-width": 1.2 }));
-    const t = el("text", { class: "sheet-num", x: pl.x + pl.width / 2, y: H - pl.y - pl.height / 2 + 9, "text-anchor": "middle", "font-size": Math.min(28, pl.height / 3), "font-family": "system-ui" });
+    nodes.push(svgEl("rect", { class: "sheet-slot", x: pl.x, y: H - pl.y - pl.height, width: pl.width, height: pl.height, rx: mini ? 6 : 1.5, ...px(1) }));
+    const size = Math.min(mini ? 120 : 28, pl.height * 0.45, pl.width * 0.45);
+    const t = svgEl("text", { class: "sheet-num", x: pl.x + pl.width / 2, y: H - pl.y - pl.height / 2 + size * 0.36, "text-anchor": "middle", "font-size": size, "font-family": "system-ui", "font-weight": mini ? 600 : null });
     t.textContent = String(k + 1);
     nodes.push(t);
   }
-  svg.replaceChildren(...nodes);
-  svg.setAttribute("aria-label", `Sheet layout preview: ${g.mode === "notes" ? `note-taking, ${g.per} slides with ${g.noteStyle === "dots" ? "dot grid" : "ruled lines"}` : g.mode === "practice" ? `question practice, ${g.per} questions` : `${g.rows} × ${g.cols} grid`}`);
+  return nodes;
+}
+
+/** The wireframe cards for 1–4 slides per sheet, drawn from LAYOUT_TEMPLATES for the current orientation. */
+function renderTemplateStrip(aspect) {
+  const s = state.settings;
+  const strip = $("#tpl-strip");
+  const cards = ["1", "2", "3", "4"].includes(s.perPage) ? templatesFor(s.perPage, s.orientation) : [];
+  strip.hidden = cards.length === 0;
+  if (!cards.length) { strip.replaceChildren(); return; }
+  const chosen = chosenTemplate(s).id;
+  strip.replaceChildren(...cards.map((t) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tpl-card";
+    b.dataset.tpl = t.id;
+    b.title = t.label;
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(t.id === chosen));
+    b.setAttribute("aria-label", t.label);
+    const g = resolveLayout(s, t);
+    const svg = svgEl("svg", { viewBox: `-8 -8 ${g.sheet[0] + 16} ${g.sheet[1] + 16}`, "aria-hidden": "true", class: t.orientation });
+    svg.replaceChildren(...sheetNodes(g, aspect, { mini: true }));
+    const tick = document.createElement("span");
+    tick.className = "tpl-check";
+    tick.setAttribute("aria-hidden", "true");
+    tick.append(svgEl("svg", { viewBox: "0 0 16 16" }));
+    tick.firstChild.append(svgEl("path", { d: "M4 8.5l2.6 2.6L12 5.6" }));
+    b.append(svg, tick);
+    b.onclick = () => {
+      if (t.id === chosen) return;
+      update({ templates: { ...state.settings.templates, [`${t.slidesPerPage}-${t.orientation}`]: t.id } }, { preview: false });
+      $(`#tpl-strip [data-tpl="${t.id}"]`)?.focus();
+    };
+    return b;
+  }));
+}
+
+function drawSheetPreview() {
+  const s = state.settings;
+  const g = resolveLayout(s);
+  const aspect = deckAspect();
+  const included = state.pages.filter((p) => p.include);
+  renderTemplateStrip(aspect);
+  const svg = $("#sheet-svg");
+  svg.setAttribute("viewBox", `-6 -6 ${g.sheet[0] + 12} ${g.sheet[1] + 12}`);
+  svg.replaceChildren(...sheetNodes(g, aspect));
+  svg.setAttribute("aria-label", `Sheet layout preview: ${g.template.label}${g.template.hasNotes ? `, ${s.notesFill === "blank" ? "blank" : s.notesFill === "dots" ? "dot grid" : "ruled"} note space` : ""}`);
   const sheets = Math.ceil(included.length / g.per);
-  $("#sheet-caption").textContent = `${included.length} slide${included.length === 1 ? "" : "s"} → ${sheets} sheet${sheets === 1 ? "" : "s"} · ${s.paper === "a4" ? "A4" : "Letter"} ${s.orientation}`;
+  $("#sheet-caption").textContent = `${g.template.label} · ${included.length} slide${included.length === 1 ? "" : "s"} → ${sheets} sheet${sheets === 1 ? "" : "s"} · ${s.paper === "a4" ? "A4" : "Letter"} ${s.orientation}`;
   updateSavings(included.length, g.per);
 }
 
@@ -765,15 +842,16 @@ function updateSavings(active, per) {
 
 function syncLayoutMode() {
   const s = state.settings;
-  document.querySelectorAll("#mode-seg [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === s.layoutMode)));
-  $("#grid-opts").hidden = s.layoutMode !== "grid";
-  $("#notes-opts").hidden = s.layoutMode !== "notes";
-  $("#practice-opts").hidden = s.layoutMode !== "practice";
-  // order only matters with more than one column of slides
-  $("#order-wrap").hidden = !(s.layoutMode === "grid" || (s.layoutMode === "practice" && s.practicePer === 4));
-  document.querySelectorAll("#notes-per-seg [data-per]").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.per === s.notesPer)));
-  document.querySelectorAll("#note-style-seg [data-style]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.style === s.noteStyle)));
-  document.querySelectorAll("#practice-per-seg [data-per]").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.per === s.practicePer)));
+  const t = chosenTemplate(s);
+  document.querySelectorAll("#per-seg [data-per]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.per === s.perPage)));
+  document.querySelectorAll("#orient-seg [data-orient]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.orient === s.orientation)));
+  $("#custom-opts").hidden = s.perPage !== "custom";
+  // a card fixes its own reading order; the order choice is for the plain grids
+  $("#order-wrap").hidden = !t.grid || t.slidesPerPage < 2;
+  $("#notes-bar").hidden = !t.hasNotes;
+  $("#notes-header-label").textContent = `“${t.noteTitle}” header`;
+  document.querySelectorAll("#fill-seg [data-fill]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.fill === s.notesFill)));
+  $("#notes-header").checked = s.notesHeader;
   document.querySelectorAll("#rate-edit [data-rate]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.rate === s.costPerPage)));
   if (document.activeElement !== $("#rate-input")) $("#rate-input").value = s.costPerPage;
   $("#currency").value = s.currency;
@@ -781,18 +859,10 @@ function syncLayoutMode() {
 
 function bindLayoutModes() {
   const opts = { preview: false };
-  document.querySelectorAll("#mode-seg [data-mode]").forEach((b) => {
-    b.onclick = () => {
-      const mode = b.dataset.mode;
-      if (mode === state.settings.layoutMode) return;
-      // note and practice sheets read top to bottom: portrait; back to the grid, the chosen grid's own orientation
-      const grid = LAYOUTS.find((l) => l.id === state.settings.layout);
-      update({ layoutMode: mode, orientation: mode === "grid" ? grid?.orientation || state.settings.orientation : "portrait" }, opts);
-    };
-  });
-  document.querySelectorAll("#notes-per-seg [data-per]").forEach((b) => { b.onclick = () => update({ notesPer: +b.dataset.per }, opts); });
-  document.querySelectorAll("#note-style-seg [data-style]").forEach((b) => { b.onclick = () => update({ noteStyle: b.dataset.style }, opts); });
-  document.querySelectorAll("#practice-per-seg [data-per]").forEach((b) => { b.onclick = () => update({ practicePer: +b.dataset.per }, opts); });
+  document.querySelectorAll("#per-seg [data-per]").forEach((b) => { b.onclick = () => update({ perPage: b.dataset.per }, opts); });
+  document.querySelectorAll("#orient-seg [data-orient]").forEach((b) => { b.onclick = () => update({ orientation: b.dataset.orient }, opts); });
+  document.querySelectorAll("#fill-seg [data-fill]").forEach((b) => { b.onclick = () => update({ notesFill: b.dataset.fill }, opts); });
+  $("#notes-header").onchange = (e) => update({ notesHeader: e.target.checked }, opts);
   const rateEdit = $("#rate-edit");
   $("#rate-btn").onclick = () => { rateEdit.hidden = !rateEdit.hidden; $("#rate-btn").setAttribute("aria-expanded", String(!rateEdit.hidden)); };
   document.querySelectorAll("#rate-edit [data-rate]").forEach((b) => { b.onclick = () => update({ costPerPage: +b.dataset.rate }, opts); });

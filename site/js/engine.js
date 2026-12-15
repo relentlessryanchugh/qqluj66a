@@ -1,8 +1,8 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { isLightPage } from "./filters.js?v=65ea7e5fc4";
-import { capViewport, jpegQuality, layoutGeometry, marginPt, pickPipeline, placeOnSheet, renderScale, slotDecor, isMobileDevice } from "./layout.js?v=65ea7e5fc4";
+import { isLightPage } from "./filters.js?v=5a49f73dba";
+import { capViewport, jpegQuality, marginPt, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slotDecor, isMobileDevice } from "./layout.js?v=5a49f73dba";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -288,7 +288,7 @@ export class FilterPool {
     for (let i = 0; i < size; i++) this.#spawn();
   }
   #spawn() {
-    const w = new Worker(new URL("./filter-worker.js?v=65ea7e5fc4", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./filter-worker.js?v=5a49f73dba", import.meta.url), { type: "module" });
     w.onmessage = (e) => {
       const job = this.busy.get(w);
       this.busy.delete(w);
@@ -393,7 +393,7 @@ export function protectRegions(boxes, key) {
  */
 export async function exportPdf(pages, settings, { pool, onProgress = () => {}, signal } = {}) {
   const { rows, cols } = settings;
-  if ((settings.layoutMode || "grid") === "grid" && (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1)) throw new Error(`Invalid layout: ${rows} × ${cols} slides per sheet`);
+  if (settings.perPage === "custom" && (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1)) throw new Error(`Invalid layout: ${rows} × ${cols} slides per sheet`);
   const anyEdits = pages.some((p) => hasEdit(editFor(settings, p)));
   let pipeline = pickPipeline(settings.filters, settings.preserve, anyEdits);
   let libs = null;
@@ -403,8 +403,8 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
   }
 
   const out = await PDFDocument.create();
-  const geom = layoutGeometry(settings);
-  geom.font = geom.mode === "practice" ? await out.embedFont(StandardFonts.Helvetica) : null;
+  const geom = resolveLayout(settings);
+  geom.font = geom.header && geom.template.hasNotes ? await out.embedFont(StandardFonts.Helvetica) : null;
   const sheets = Math.ceil(pages.length / geom.per);
 
   if (pipeline === "vector") await placeVector(out, pages, libs, settings, geom, { onProgress, signal });
@@ -437,7 +437,7 @@ async function placeVector(out, pages, libs, settings, geom, { onProgress, signa
     if (signal?.aborted) throw abortError("Export cancelled");
     const { source, index } = pages[n];
     const k = n % per;
-    if (k === 0) sheetPage = out.addPage(geom.sheet);
+    if (k === 0) sheetPage = newSheet(out, geom);
     if (source.kind === "image") {
       await placeImageVector(out, sheetPage, source, k, settings, geom, invert);
       if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
@@ -562,7 +562,7 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
     const bytes = await canvasToBytes(encode, png, q);
     const im = png ? await out.embedPng(bytes) : await out.embedJpg(bytes);
     const k = placed % per;
-    if (k === 0) sheetPage = out.addPage(geom.sheet);
+    if (k === 0) sheetPage = newSheet(out, geom);
     const pl = placeOnSheet(k, im.width, im.height, geom);
     sheetPage.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
     drawDecor(sheetPage, pl, geom);
@@ -590,12 +590,26 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
   }
 }
 
-/** Cut lines, note rules or dots, frames and the rough-work divider of one slot, as vector strokes. */
+/** A new sheet with its note zones (border, header, lines or dots) and cut lines already drawn as vectors. */
+function newSheet(out, geom) {
+  const page = out.addPage(geom.sheet);
+  drawShapes(page, sheetDecor(geom), geom);
+  return page;
+}
+
+/** The frame around one placed slide, on sheets with note zones. */
 function drawDecor(page, pl, geom) {
-  for (const d of slotDecor(pl, geom)) {
+  drawShapes(page, slotDecor(pl, geom), geom);
+}
+
+function drawShapes(page, shapes, geom) {
+  for (const d of shapes) {
     const color = rgb(d.g, d.g, d.g);
     if (d.t === "line") {
       page.drawLine({ start: { x: d.x1, y: d.y1 }, end: { x: d.x2, y: d.y2 }, thickness: d.w, color, dashArray: d.dash || undefined, lineCap: d.cap === "round" ? LineCapStyle.Round : undefined });
+    } else if (d.t === "rect" && d.r) {
+      // rounded corners: an SVG path whose origin is the top-left corner (pdf-lib flips its y axis)
+      page.drawSvgPath(roundedRectPath(d.w, d.h, d.r), { x: d.x, y: d.y + d.h, borderColor: color, borderWidth: d.lw });
     } else if (d.t === "rect") {
       page.drawRectangle({ x: d.x, y: d.y, width: d.w, height: d.h, borderColor: color, borderWidth: d.lw });
     } else if (d.t === "text" && geom.font) {

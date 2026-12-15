@@ -133,7 +133,7 @@ h1, h2, h3, .features h3 { font-family: "Space Grotesk", "Inter", sans-serif; }
 .group label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); margin: 8px 0; }
 .group label.check { flex-direction: row; align-items: center; gap: 8px; }
 .group input[type="number"], .group select { padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
-.group input[type="range"] { accent-color: var(--accent); }
+.group input[type="range"], .group input[type="checkbox"] { accent-color: var(--accent); }
 .group output { font-size: 12px; color: var(--muted); }
 .toggle { display: grid !important; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; row-gap: 0 !important; align-items: center; cursor: pointer; }
 .toggle input { grid-row: span 2; width: 18px; height: 18px; accent-color: var(--accent); }
@@ -156,10 +156,33 @@ h1, h2, h3, .features h3 { font-family: "Space Grotesk", "Inter", sans-serif; }
 .sheet-slot { fill: color-mix(in srgb, var(--ink) 8%, var(--card)); stroke: color-mix(in srgb, var(--ink) 35%, var(--card)); }
 .sheet-num { fill: var(--muted); }
 .sheet-decor { stroke: color-mix(in srgb, var(--ink) 32%, var(--card)); fill: none; }
-.mode-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0 0 10px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
-.mode-seg button { border: 0; background: none; padding: 7px 4px; border-radius: 7px; font-weight: 600; font-size: 12px; line-height: 1.2; }
-.mode-seg button[aria-checked="true"] { background: var(--ink); color: var(--card); }
-#notes-opts .seg, #practice-opts .seg { margin: 0 0 8px; flex-wrap: wrap; }
+/* print layout: slides per sheet, orientation, wireframe cards (from LAYOUT_TEMPLATES), note space */
+.per-row { display: flex; gap: 6px; align-items: stretch; margin: 0 0 10px; }
+.per-seg { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr) 1.9fr; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.per-seg button, .orient-seg button { border: 0; background: none; padding: 6px 0; border-radius: 7px; font-weight: 600; font-size: 12.5px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.per-seg button[aria-checked="true"], .orient-seg button[aria-checked="true"] { background: var(--ink); color: var(--card); }
+.orient-seg { display: flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.orient-seg button { width: 30px; display: grid; place-items: center; }
+.orient-seg svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.tpl-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin: 0 0 10px; }
+.tpl-card { position: relative; display: block; height: 96px; padding: 8px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.tpl-card:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.tpl-card > svg { display: block; width: 100%; height: 100%; }
+.tpl-card[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.tpl-card[aria-checked="true"] .sheet-slot { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 22%, var(--card)); }
+.tpl-card[aria-checked="true"] .sheet-num { fill: var(--accent-ink); }
+.tpl-card .sheet-num { fill: var(--muted); }
+.tpl-check { position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); display: none; place-items: center; }
+.tpl-card[aria-checked="true"] .tpl-check { display: grid; }
+.tpl-check svg { width: 12px; height: 12px; fill: none; stroke: var(--card); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-color-scheme: dark) {
+  /* Volt Lime glows on the dark surface only */
+  .tpl-card[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--accent), 0 0 14px rgba(198, 255, 61, .22); background: rgba(198, 255, 61, .07); }
+}
+.notes-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; }
+.notes-bar .seg { margin: 0; }
+.sheet-zone { fill: none; stroke: color-mix(in srgb, var(--ink) 34%, var(--card)); }
+.sheet-fill { stroke: color-mix(in srgb, var(--ink) 20%, var(--card)); }
 .savings { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 600; line-height: 1.4; color: var(--accent-ink); background: var(--accent-soft); font-variant-numeric: tabular-nums; }
 .savings:empty { display: none; }
 .rate-btn { border: 0; background: none; padding: 0; font: inherit; font-weight: 500; color: var(--ink-2); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
@@ -286,5 +309,12 @@ figure.cmp { margin: 0; text-align: center; }
   .export .savings { margin-bottom: 8px; padding: 6px 10px; font-size: 12px; }
   .export .btn-primary { min-height: 48px; }
   .settings { padding-bottom: 180px; }
+  .tpl-strip { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 8px; padding-bottom: 4px; }
+  .tpl-card { flex: 0 0 96px; height: 96px; scroll-snap-align: start; }
+  .per-row { flex-wrap: wrap; }
+  .per-seg { flex: 1 1 100%; grid-template-columns: repeat(6, minmax(44px, 1fr)) auto; }
+  .per-seg button[data-per="custom"] { padding: 0 10px; }
+  .per-seg button, .orient-seg button { min-height: 44px; }
+  .orient-seg button { width: 44px; }
   .pages-panel { max-height: 440px; } /* room for the bigger file chips and two rows of pages */
 }
