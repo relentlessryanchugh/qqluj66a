@@ -1,8 +1,8 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { isLightPage } from "./filters.js?v=5a49f73dba";
-import { capViewport, jpegQuality, marginPt, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slotDecor, isMobileDevice } from "./layout.js?v=5a49f73dba";
+import { isLightPage } from "./filters.js?v=1d61fa4e02";
+import { capViewport, jpegQuality, marginPt, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slotDecor, isMobileDevice } from "./layout.js?v=1d61fa4e02";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -288,7 +288,7 @@ export class FilterPool {
     for (let i = 0; i < size; i++) this.#spawn();
   }
   #spawn() {
-    const w = new Worker(new URL("./filter-worker.js?v=5a49f73dba", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./filter-worker.js?v=1d61fa4e02", import.meta.url), { type: "module" });
     w.onmessage = (e) => {
       const job = this.busy.get(w);
       this.busy.delete(w);
@@ -393,7 +393,7 @@ export function protectRegions(boxes, key) {
  */
 export async function exportPdf(pages, settings, { pool, onProgress = () => {}, signal } = {}) {
   const { rows, cols } = settings;
-  if (settings.perPage === "custom" && (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1)) throw new Error(`Invalid layout: ${rows} × ${cols} slides per sheet`);
+  if (settings.presetId === "custom" && (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1)) throw new Error(`Invalid layout: ${rows} × ${cols} slides per sheet`);
   const anyEdits = pages.some((p) => hasEdit(editFor(settings, p)));
   let pipeline = pickPipeline(settings.filters, settings.preserve, anyEdits);
   let libs = null;
@@ -404,7 +404,7 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
 
   const out = await PDFDocument.create();
   const geom = resolveLayout(settings);
-  geom.font = geom.header && geom.template.hasNotes ? await out.embedFont(StandardFonts.Helvetica) : null;
+  geom.font = geom.header && geom.preset.hasHeader ? await out.embedFont(StandardFonts.Helvetica) : null;
   const sheets = Math.ceil(pages.length / geom.per);
 
   if (pipeline === "vector") await placeVector(out, pages, libs, settings, geom, { onProgress, signal });

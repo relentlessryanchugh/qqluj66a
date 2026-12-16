@@ -156,29 +156,44 @@ h1, h2, h3, .features h3 { font-family: "Space Grotesk", "Inter", sans-serif; }
 .sheet-slot { fill: color-mix(in srgb, var(--ink) 8%, var(--card)); stroke: color-mix(in srgb, var(--ink) 35%, var(--card)); }
 .sheet-num { fill: var(--muted); }
 .sheet-decor { stroke: color-mix(in srgb, var(--ink) 32%, var(--card)); fill: none; }
-/* print layout: slides per sheet, orientation, wireframe cards (from LAYOUT_TEMPLATES), note space */
-.per-row { display: flex; gap: 6px; align-items: stretch; margin: 0 0 10px; }
-.per-seg { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr) 1.9fr; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
-.per-seg button, .orient-seg button { border: 0; background: none; padding: 6px 0; border-radius: 7px; font-weight: 600; font-size: 12.5px; cursor: pointer; font-variant-numeric: tabular-nums; }
-.per-seg button[aria-checked="true"], .orient-seg button[aria-checked="true"] { background: var(--ink); color: var(--card); }
-.orient-seg { display: flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
-.orient-seg button { width: 30px; display: grid; place-items: center; }
-.orient-seg svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
-.tpl-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin: 0 0 10px; }
-.tpl-card { position: relative; display: block; height: 96px; padding: 8px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
-.tpl-card:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
-.tpl-card > svg { display: block; width: 100%; height: 100%; }
-.tpl-card[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-.tpl-card[aria-checked="true"] .sheet-slot { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 22%, var(--card)); }
-.tpl-card[aria-checked="true"] .sheet-num { fill: var(--accent-ink); }
-.tpl-card .sheet-num { fill: var(--muted); }
-.tpl-check { position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); display: none; place-items: center; }
-.tpl-card[aria-checked="true"] .tpl-check { display: grid; }
-.tpl-check svg { width: 12px; height: 12px; fill: none; stroke: var(--card); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+/* print layout: SLIDES filter pills, a carousel of preset cards drawn from PRINT_PRESETS, note space, orientation */
+.preset-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 6px; }
+.preset-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.preset-count { font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.preset-filter { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 10px; }
+.preset-filter button { min-width: 30px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font-size: 12.5px; font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; }
+.preset-filter button:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.preset-filter button[aria-checked="true"] { background: var(--ink); border-color: var(--ink); color: var(--card); }
+.preset-carousel { position: relative; margin: 0 0 10px; }
+.preset-carousel[hidden] { display: none; }
+.preset-track { position: relative; display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; padding: 2px 2px 6px; scroll-padding-inline: 2px; scrollbar-width: thin; }
+.preset-card { position: relative; flex: 0 0 112px; display: grid; grid-template-rows: 78px auto auto; justify-items: center; gap: 2px; padding: 10px 6px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink); cursor: pointer; scroll-snap-align: start; text-align: center; transition: border-color .15s, background .15s, box-shadow .15s; }
+.preset-card:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.preset-mini { display: block; width: 100%; height: 78px; }
+.preset-name { font-size: 12px; font-weight: 700; line-height: 1.2; }
+.preset-sub { font-size: 10.5px; color: color-mix(in srgb, var(--muted) 78%, var(--ink)); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.preset-badge { position: absolute; top: 6px; left: 6px; z-index: 1; min-width: 24px; height: 24px; padding: 0 4px; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: color-mix(in srgb, var(--muted) 78%, var(--ink)); font-size: 10px; font-weight: 700; }
+.preset-card .sheet-num { fill: var(--muted); }
+.preset-card[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.preset-card[aria-checked="true"] .preset-badge { background: var(--accent-ink); border-color: var(--accent-ink); color: var(--card); }
+.preset-card[aria-checked="true"] .sheet-slot { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 22%, var(--card)); }
+.preset-card[aria-checked="true"] .sheet-num { fill: var(--accent-ink); }
 @media (prefers-color-scheme: dark) {
-  /* Volt Lime glows on the dark surface only */
-  .tpl-card[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--accent), 0 0 14px rgba(198, 255, 61, .22); background: rgba(198, 255, 61, .07); }
+  /* Volt Lime only on the dark surface: border, badge, glow and a faint tint */
+  .preset-card[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--accent), 0 0 14px rgba(198, 255, 61, .22); background: rgba(198, 255, 61, .07); }
+  .preset-card[aria-checked="true"] .preset-badge { color: #0E0E12; }
 }
+.car-nav { position: absolute; top: 50%; z-index: 2; width: 30px; height: 30px; margin-top: -18px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); box-shadow: var(--shadow); cursor: pointer; transition: opacity .15s; }
+.car-nav.prev { left: -6px; }
+.car-nav.next { right: -6px; }
+.car-nav svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.car-nav:disabled { opacity: 0; pointer-events: none; }
+.orient-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; }
+.orient-seg { display: flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.orient-seg button { width: 34px; padding: 5px 0; border: 0; border-radius: 7px; background: none; display: grid; place-items: center; cursor: pointer; }
+.orient-seg button[aria-checked="true"] { background: var(--ink); color: var(--card); }
+.orient-seg svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+#notes-header-wrap[hidden] { display: none; }
 .notes-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; }
 .notes-bar .seg { margin: 0; }
 .sheet-zone { fill: none; stroke: color-mix(in srgb, var(--ink) 34%, var(--card)); }
@@ -309,12 +324,10 @@ figure.cmp { margin: 0; text-align: center; }
   .export .savings { margin-bottom: 8px; padding: 6px 10px; font-size: 12px; }
   .export .btn-primary { min-height: 48px; }
   .settings { padding-bottom: 180px; }
-  .tpl-strip { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 8px; padding-bottom: 4px; }
-  .tpl-card { flex: 0 0 96px; height: 96px; scroll-snap-align: start; }
-  .per-row { flex-wrap: wrap; }
-  .per-seg { flex: 1 1 100%; grid-template-columns: repeat(6, minmax(44px, 1fr)) auto; }
-  .per-seg button[data-per="custom"] { padding: 0 10px; }
-  .per-seg button, .orient-seg button { min-height: 44px; }
-  .orient-seg button { width: 44px; }
+  .preset-filter button { min-width: 44px; height: 44px; }
+  .preset-card { flex-basis: 118px; scroll-snap-align: start; }
+  .preset-track { scroll-snap-type: x mandatory; }
+  .car-nav { width: 44px; height: 44px; margin-top: -26px; }
+  .orient-seg button { width: 44px; min-height: 44px; }
   .pages-panel { max-height: 440px; } /* room for the bigger file chips and two rows of pages */
 }

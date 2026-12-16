@@ -1,6 +1,21 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, protectRegions, renderPage } from "./engine.js?v=5a49f73dba";
-import { INK_WINDOW } from "./filters.js?v=5a49f73dba";
-import { NOTE_FILLS, PAPER, PER_PAGE, PRESETS, chosenTemplate, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetFor, renderScale, resolveLayout, sheetDecor, slotDecor, templateById, templatesFor } from "./layout.js?v=5a49f73dba";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, protectRegions, renderPage } from "./engine.js?v=1d61fa4e02";
+import { INK_WINDOW } from "./filters.js?v=1d61fa4e02";
+import { DEFAULT_PRESET, NOTE_FILLS, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slotDecor } from "./layout.js?v=1d61fa4e02";
+
+const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
+/** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */
+const OLD_CARDS = {
+  "p1-center": "1s-classic-center", "p1-notes-below": "1s-top-rounded", "p1-lines-below": "1s-mid-rounded", "p1-notes-above": "1s-bottom-notes", "p1-notes-right": "1s-top-rounded",
+  "l1-center": "1s-full-landscape", "l1-lines-below": "1s-top-notes", "l1-notes-right": "1s-top-notes", "l1-notes-left": "1s-top-notes",
+  "p2-stacked": "2s-stacked-center", "p2-lines-below": "2s-top-rounded", "p2-lines-above": "2s-bottom-sharp", "p2-pair-notes": "2s-wide-notes", "p2-practice": "2s-top-rounded",
+  "l2-notes-right": "2s-side-notes", "l2-notes-left": "2s-left-sharp-notes", "l2-side": "2s-side-by-side", "l2-side-notes-below": "2s-row-combined",
+  "p3-stacked": "3s-3-slide-classic", "p3-strip-right": "3s-margin-notes", "p3-strip-left": "3s-left-margin", "p3-notes-right": "3s-margin-notes",
+  "l3-notes-right": "3s-wide-side-notes", "l3-row": "3s-3-col-strip", "l3-row-notes-below": "3s-row-notes",
+  "p4-2x2": "4s-portrait-2x2", "p4-2x2-lines": "4s-2x2-rounded", "p4-2x2-lines-col": "4s-down-rounded", "p4-stacked": "4s-4-stacked", "p4-notes-right": "4s-side-notes", "p4-notes-left": "4s-left-sharp",
+  "l4-2x2": "4s-across-grid", "l4-2x2-col": "4s-down-grid", "l4-2x2-lines": "4s-across-notes", "l4-2x2-lines-col": "4s-down-sharp", "l4-notes-right": "4s-cornell-column",
+};
+/** The card each count and orientation showed first. */
+const OLD_FIRST = { "1-portrait": "p1-center", "1-landscape": "l1-center", "2-portrait": "p2-stacked", "2-landscape": "l2-notes-right", "3-portrait": "p3-stacked", "3-landscape": "l3-notes-right", "4-portrait": "p4-2x2", "4-landscape": "l4-2x2" };
 
 const $ = (sel) => document.querySelector(sel);
 const STORE_KEY = "settings.v1";
@@ -14,10 +29,9 @@ const INVERT_HINTS = {
 };
 const DEFAULTS = {
   filters: [...PRESETS.color.filters], invert: "auto", preserve: true, ink: "fine",
-  paper: "a4", perPage: "1", rows: 2, cols: 3, orientation: "landscape", margin: 5, order: "horizontal",
+  paper: "a4", presetFilter: "all", presetId: DEFAULT_PRESET, lastPresetId: DEFAULT_PRESET, rows: 2, cols: 3, orientation: "landscape", margin: 5, order: "horizontal",
   dpi: 200, cutLines: false, pageNumbers: false,
-  // templates: the card chosen for each count and orientation, e.g. { "4-portrait": "p4-notes-right" }
-  templates: {}, notesFill: "ruled", notesHeader: true, costPerPage: 2, currency: "₹",
+  notesFillStyle: "ruled", showNotesHeader: true, costPerPage: 2, currency: "₹",
 };
 const CURRENCIES = ["₹", "$", "€", "£", "Rs"];
 
@@ -44,7 +58,8 @@ function loadSettings() {
 /** Saved settings come from storage anyone can edit: keep each valid value, default the rest. */
 function sanitizeSettings(saved) {
   const raw = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
-  const s = { ...raw, ...migrateLayout(raw) };
+  const mid = { ...raw, ...migrateLayout(raw) };
+  const s = { ...mid, ...migratePreset(mid) };
   const oneOf = (v, allowed) => (allowed.includes(v) ? v : undefined);
   const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : undefined);
   const num = (v, lo, hi) => (typeof v === "number" && v >= lo && v <= hi ? v : undefined);
@@ -56,8 +71,9 @@ function sanitizeSettings(saved) {
     preserve: bool(s.preserve),
     ink: oneOf(s.ink, Object.keys(INK_WINDOW)),
     paper: oneOf(s.paper, Object.keys(PAPER)),
-    perPage: oneOf(s.perPage, PER_PAGE),
-    templates: cleanTemplates(s.templates),
+    presetFilter: oneOf(s.presetFilter, PRESET_FILTERS),
+    presetId: oneOf(s.presetId, [...PRESET_IDS, "custom"]),
+    lastPresetId: oneOf(s.lastPresetId, PRESET_IDS),
     rows: int(s.rows, 1, 8),
     cols: int(s.cols, 1, 8),
     orientation: oneOf(s.orientation, ["portrait", "landscape"]),
@@ -66,31 +82,48 @@ function sanitizeSettings(saved) {
     dpi: num(s.dpi, 100, 300),
     cutLines: bool(s.cutLines),
     pageNumbers: bool(s.pageNumbers),
-    notesFill: oneOf(s.notesFill, NOTE_FILLS),
-    notesHeader: bool(s.notesHeader),
+    notesFillStyle: oneOf(s.notesFillStyle, NOTE_FILLS),
+    showNotesHeader: bool(s.showNotesHeader),
     costPerPage: num(s.costPerPage, 0, 1000),
     currency: oneOf(s.currency, CURRENCIES),
   };
   // a custom grid is only kept whole: one bad dimension resets it
-  if (clean.rows === undefined || clean.cols === undefined) { clean.rows = clean.cols = undefined; if (clean.perPage === "custom") clean.perPage = undefined; }
+  if (clean.rows === undefined || clean.cols === undefined) { clean.rows = clean.cols = undefined; if (clean.presetId === "custom") clean.presetId = undefined; }
   const out = { ...DEFAULTS, filters: [...DEFAULTS.filters] };
   for (const [k, v] of Object.entries(clean)) if (v !== undefined) out[k] = v;
-  return out;
-}
-/** Only known cards, filed under their own count and orientation. */
-function cleanTemplates(t) {
-  const out = {};
-  if (!t || typeof t !== "object" || Array.isArray(t)) return out;
-  for (const [key, id] of Object.entries(t)) {
-    const tpl = typeof id === "string" ? templateById(id) : null;
-    if (tpl && key === `${tpl.slidesPerPage}-${tpl.orientation}`) out[key] = id;
+  // the filter always shows the chosen layout: Custom goes with the Custom pill, a preset with All or its own count
+  if (out.presetId === "custom") out.presetFilter = "custom";
+  else {
+    const p = presetById(out.presetId);
+    if (out.presetFilter === "custom" || (out.presetFilter !== "all" && String(p.slides) !== out.presetFilter)) out.presetFilter = "all";
+    out.orientation = p.orientation;
+    out.order = p.order === "down" ? "vertical" : "horizontal";
   }
   return out;
+}
+/** Saves from the first card picker (a count, a card per count and orientation, notesFill) become a preset. */
+function migratePreset(s) {
+  if (s.presetId !== undefined || s.perPage === undefined) return {};
+  const out = {};
+  if (typeof s.notesFill === "string") out.notesFillStyle = s.notesFill;
+  if (typeof s.notesHeader === "boolean") out.showNotesHeader = s.notesHeader;
+  const orient = s.orientation === "landscape" ? "landscape" : "portrait";
+  const per = String(s.perPage);
+  let id = null;
+  if (per === "custom") return { ...out, presetId: "custom", presetFilter: "custom" };
+  if (["1", "2", "3", "4"].includes(per)) {
+    const key = `${per}-${orient}`;
+    const card = s.templates && typeof s.templates === "object" && typeof s.templates[key] === "string" && Object.hasOwn(OLD_CARDS, s.templates[key]) ? s.templates[key] : OLD_FIRST[key];
+    id = OLD_CARDS[card];
+  } else if (per === "6") id = orient === "landscape" ? "6s-landscape-2x3" : s.order === "vertical" ? "6s-down-3x2" : "6s-across-3x2";
+  else if (per === "8") id = orient === "landscape" ? "8s-landscape-2x4" : s.order === "vertical" ? "8s-down-4x2" : "8s-portrait-4x2";
+  if (!id) return out;
+  return { ...out, presetId: id, lastPresetId: id, presetFilter: "all" };
 }
 
 /** Saves from before the layout cards: grid chips, Note-Taking and Question Practice become a count and a card. */
 function migrateLayout(s) {
-  if (s.perPage !== undefined) return {};
+  if (s.perPage !== undefined || s.presetId !== undefined) return {};
   if (s.layoutMode === "notes") {
     const n = s.notesPer === 4 ? 4 : 3;
     return { perPage: String(n), orientation: "portrait", templates: { [`${n}-portrait`]: n === 4 ? "p4-notes-right" : "p3-notes-right" }, notesFill: s.noteStyle === "dots" ? "dots" : "ruled" };
@@ -514,8 +547,8 @@ function bindControls() {
   $("#preserve").onchange = (e) => update({ preserve: e.target.checked }, { presets: true });
   document.querySelectorAll("#ink-seg [data-ink]").forEach((b) => { b.onclick = () => update({ ink: b.dataset.ink }, { presets: true }); });
   const clampInt = (v) => Math.min(8, Math.max(1, Math.round(Number(v) || 1)));
-  $("#rows").onchange = (e) => update({ rows: clampInt(e.target.value), perPage: "custom" }, { preview: false });
-  $("#cols").onchange = (e) => update({ cols: clampInt(e.target.value), perPage: "custom" }, { preview: false });
+  $("#rows").onchange = (e) => update({ rows: clampInt(e.target.value), ...toCustom() }, { preview: false });
+  $("#cols").onchange = (e) => update({ cols: clampInt(e.target.value), ...toCustom() }, { preview: false });
   $("#paper").onchange = (e) => update({ paper: e.target.value }, { preview: false });
   $("#order").onchange = (e) => update({ order: e.target.value }, { preview: false });
   $("#margin").oninput = (e) => update({ margin: Number(e.target.value) }, { preview: false });
@@ -774,39 +807,85 @@ function sheetNodes(g, aspect, { mini = false } = {}) {
   return nodes;
 }
 
-/** The wireframe cards for 1–4 slides per sheet, drawn from LAYOUT_TEMPLATES for the current orientation. */
-function renderTemplateStrip(aspect) {
+/** The preset cards for the current filter, drawn from PRINT_PRESETS at the deck's own slide shape. */
+let carouselKey = "", carouselShown = "";
+function renderPresetCarousel(aspect) {
   const s = state.settings;
-  const strip = $("#tpl-strip");
-  const cards = ["1", "2", "3", "4"].includes(s.perPage) ? templatesFor(s.perPage, s.orientation) : [];
-  strip.hidden = cards.length === 0;
-  if (!cards.length) { strip.replaceChildren(); return; }
-  const chosen = chosenTemplate(s).id;
-  strip.replaceChildren(...cards.map((t) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "tpl-card";
-    b.dataset.tpl = t.id;
-    b.title = t.label;
-    b.setAttribute("role", "radio");
-    b.setAttribute("aria-checked", String(t.id === chosen));
-    b.setAttribute("aria-label", t.label);
-    const g = resolveLayout(s, t);
-    const svg = svgEl("svg", { viewBox: `-8 -8 ${g.sheet[0] + 16} ${g.sheet[1] + 16}`, "aria-hidden": "true", class: t.orientation });
-    svg.replaceChildren(...sheetNodes(g, aspect, { mini: true }));
-    const tick = document.createElement("span");
-    tick.className = "tpl-check";
-    tick.setAttribute("aria-hidden", "true");
-    tick.append(svgEl("svg", { viewBox: "0 0 16 16" }));
-    tick.firstChild.append(svgEl("path", { d: "M4 8.5l2.6 2.6L12 5.6" }));
-    b.append(svg, tick);
-    b.onclick = () => {
-      if (t.id === chosen) return;
-      update({ templates: { ...state.settings.templates, [`${t.slidesPerPage}-${t.orientation}`]: t.id } }, { preview: false });
-      $(`#tpl-strip [data-tpl="${t.id}"]`)?.focus();
-    };
-    return b;
-  }));
+  const custom = s.presetFilter === "custom";
+  const list = custom ? [] : presetsFor(s.presetFilter);
+  $("#preset-count").textContent = custom ? "Custom grid" : `${list.length} preset${list.length === 1 ? "" : "s"}`;
+  $("#preset-carousel").hidden = custom;
+  const track = $("#preset-track");
+  const chosen = s.presetId;
+  // rebuild only when what the cards draw changes; a new choice just moves the checked state
+  const key = [s.presetFilter, aspect.toFixed(4), s.paper, s.margin, s.notesFillStyle, s.showNotesHeader].join("|");
+  if (key !== carouselKey) {
+    carouselKey = key;
+    track.replaceChildren(...list.map((p) => presetCard(p, aspect)));
+    carouselShown = "";
+  }
+  for (const b of track.children) {
+    const on = b.dataset.preset === chosen;
+    b.setAttribute("aria-checked", String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
+  // nothing chosen in this list (it cannot happen through the controls): the first card takes the tab stop
+  if (track.children.length && !track.querySelector('[tabindex="0"]')) track.children[0].tabIndex = 0;
+  if (!custom && chosen !== carouselShown) { carouselShown = chosen; revealCard(track.querySelector(`[data-preset="${chosen}"]`)); }
+  syncCarouselNav();
+}
+
+function presetCard(p, aspect) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "preset-card";
+  b.dataset.preset = p.id;
+  b.setAttribute("role", "radio");
+  b.setAttribute("aria-label", `${p.name}, ${p.subtitle}`);
+  const badge = document.createElement("span");
+  badge.className = "preset-badge";
+  badge.textContent = p.badge;
+  const g = resolveLayout(state.settings, p);
+  const svg = svgEl("svg", { viewBox: `-8 -8 ${g.sheet[0] + 16} ${g.sheet[1] + 16}`, "aria-hidden": "true", class: `preset-mini ${p.orientation}` });
+  svg.replaceChildren(...sheetNodes(g, aspect, { mini: true }));
+  const name = document.createElement("span");
+  name.className = "preset-name";
+  name.textContent = p.name;
+  const sub = document.createElement("span");
+  sub.className = "preset-sub";
+  sub.textContent = p.subtitle;
+  b.append(badge, svg, name, sub);
+  b.onclick = () => choosePreset(p);
+  return b;
+}
+
+/** Scroll the track (not the page) so a card is in view. */
+function revealCard(card) {
+  if (!card) return;
+  const track = $("#preset-track");
+  const left = card.offsetLeft, right = left + card.offsetWidth; // the track is the cards' offset parent
+  if (left < track.scrollLeft || right > track.scrollLeft + track.clientWidth) track.scrollLeft = Math.max(0, left - (track.clientWidth - card.offsetWidth) / 2);
+}
+
+function syncCarouselNav() {
+  const t = $("#preset-track");
+  const max = t.scrollWidth - t.clientWidth;
+  // a few pixels of slack: scroll snapping can park the strip just off 0 or the end
+  $("#car-prev").disabled = t.scrollLeft <= 4;
+  $("#car-next").disabled = t.scrollLeft >= max - 4;
+}
+
+function choosePreset(p) {
+  const s = state.settings;
+  if (p.id === s.presetId) return;
+  update({ presetId: p.id, lastPresetId: p.id, orientation: p.orientation, order: p.order === "down" ? "vertical" : "horizontal" }, { preview: false });
+  $(`#preset-track [data-preset="${p.id}"]`)?.focus({ preventScroll: true });
+}
+
+/** Leave the catalog for a Custom grid, remembering the preset to come back to. */
+function toCustom() {
+  const s = state.settings;
+  return { presetId: "custom", presetFilter: "custom", ...(s.presetId !== "custom" ? { lastPresetId: s.presetId } : {}) };
 }
 
 function drawSheetPreview() {
@@ -814,13 +893,13 @@ function drawSheetPreview() {
   const g = resolveLayout(s);
   const aspect = deckAspect();
   const included = state.pages.filter((p) => p.include);
-  renderTemplateStrip(aspect);
+  renderPresetCarousel(aspect);
   const svg = $("#sheet-svg");
   svg.setAttribute("viewBox", `-6 -6 ${g.sheet[0] + 12} ${g.sheet[1] + 12}`);
   svg.replaceChildren(...sheetNodes(g, aspect));
-  svg.setAttribute("aria-label", `Sheet layout preview: ${g.template.label}${g.template.hasNotes ? `, ${s.notesFill === "blank" ? "blank" : s.notesFill === "dots" ? "dot grid" : "ruled"} note space` : ""}`);
+  svg.setAttribute("aria-label", `Sheet layout preview: ${g.preset.name}${g.preset.hasNotes ? `, ${g.fill === "blank" ? "blank" : g.fill === "dots" ? "dot grid" : "ruled"} note space` : ""}`);
   const sheets = Math.ceil(included.length / g.per);
-  $("#sheet-caption").textContent = `${g.template.label} · ${included.length} slide${included.length === 1 ? "" : "s"} → ${sheets} sheet${sheets === 1 ? "" : "s"} · ${s.paper === "a4" ? "A4" : "Letter"} ${s.orientation}`;
+  $("#sheet-caption").textContent = `${g.preset.custom ? g.preset.name : `${g.preset.badge} ${g.preset.name}`} · ${included.length} slide${included.length === 1 ? "" : "s"} → ${sheets} sheet${sheets === 1 ? "" : "s"} · ${s.paper === "a4" ? "A4" : "Letter"} ${g.preset.orientation}`;
   updateSavings(included.length, g.per);
 }
 
@@ -842,27 +921,82 @@ function updateSavings(active, per) {
 
 function syncLayoutMode() {
   const s = state.settings;
-  const t = chosenTemplate(s);
-  document.querySelectorAll("#per-seg [data-per]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.per === s.perPage)));
-  document.querySelectorAll("#orient-seg [data-orient]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.orient === s.orientation)));
-  $("#custom-opts").hidden = s.perPage !== "custom";
-  // a card fixes its own reading order; the order choice is for the plain grids
-  $("#order-wrap").hidden = !t.grid || t.slidesPerPage < 2;
-  $("#notes-bar").hidden = !t.hasNotes;
-  $("#notes-header-label").textContent = `“${t.noteTitle}” header`;
-  document.querySelectorAll("#fill-seg [data-fill]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.fill === s.notesFill)));
-  $("#notes-header").checked = s.notesHeader;
+  const p = chosenPreset(s);
+  document.querySelectorAll("#preset-filter [data-filter]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.filter === s.presetFilter)));
+  document.querySelectorAll("#orient-seg [data-orient]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.orient === p.orientation)));
+  $("#custom-opts").hidden = !p.custom;
+  // a preset fixes its own reading order; the order choice is for the Custom grid
+  $("#order-wrap").hidden = !p.custom || p.slides < 2;
+  $("#notes-bar").hidden = !p.hasNotes;
+  $("#notes-header-wrap").hidden = !p.hasHeader;
+  document.querySelectorAll("#fill-seg [data-fill]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.fill === s.notesFillStyle)));
+  $("#notes-header").checked = s.showNotesHeader;
   document.querySelectorAll("#rate-edit [data-rate]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.rate === s.costPerPage)));
   if (document.activeElement !== $("#rate-input")) $("#rate-input").value = s.costPerPage;
   $("#currency").value = s.currency;
 }
 
+/** A filter pill: All keeps the chosen preset; a count keeps it if it fits, else picks that count's first preset. */
+function chooseFilter(filter) {
+  const s = state.settings;
+  if (filter === s.presetFilter) return;
+  if (filter === "custom") return update(toCustom(), { preview: false });
+  const back = s.presetId === "custom" ? s.lastPresetId : s.presetId;
+  const list = presetsFor(filter);
+  const keep = list.find((p) => p.id === back) || list.find((p) => p.id === s.lastPresetId) || list[0];
+  update({ presetFilter: filter, presetId: keep.id, lastPresetId: keep.id, orientation: keep.orientation, order: keep.order === "down" ? "vertical" : "horizontal" }, { preview: false });
+}
+
+/** Orientation: the Custom grid just turns; a preset moves to its nearest twin in that orientation (same count, same kind). */
+function chooseOrientation(orientation) {
+  const s = state.settings;
+  const p = chosenPreset(s);
+  if (p.custom) return update({ orientation }, { preview: false });
+  if (p.orientation === orientation) return;
+  const twins = PRINT_PRESETS.filter((q) => q.slides === p.slides && q.orientation === orientation);
+  // the closest kind: notes or not, the same number of note zones, then the same box style and reading order
+  const score = (q) => (q.hasNotes === p.hasNotes) * 8 + (q.noteZones.length === p.noteZones.length) * 4 + (q.boxStyle === p.boxStyle) * 2 + (q.order === p.order);
+  const twin = twins.reduce((best, q) => (!best || score(q) > score(best) ? q : best), null);
+  if (twin) choosePreset(twin);
+}
+
+function bindCarousel() {
+  const track = $("#preset-track");
+  const step = () => Math.max(120, track.clientWidth * 0.8);
+  $("#car-prev").onclick = () => track.scrollBy({ left: -step(), behavior: "smooth" });
+  $("#car-next").onclick = () => track.scrollBy({ left: step(), behavior: "smooth" });
+  track.addEventListener("scroll", syncCarouselNav, { passive: true });
+  addEventListener("resize", syncCarouselNav);
+  // a mouse wheel scrolls the strip sideways while it can still move that way; then the page scrolls on
+  track.addEventListener("wheel", (e) => {
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.ctrlKey) return;
+    const max = track.scrollWidth - track.clientWidth;
+    if ((e.deltaY < 0 && track.scrollLeft <= 0) || (e.deltaY > 0 && track.scrollLeft >= max - 1)) return;
+    e.preventDefault();
+    track.scrollLeft += e.deltaY;
+  }, { passive: false });
+  // one tab stop for the whole strip; arrow keys, Home and End move the choice like a radio group
+  track.addEventListener("keydown", (e) => {
+    const cards = [...track.children];
+    const i = cards.indexOf(document.activeElement);
+    if (i < 0) return;
+    const j = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: cards.length - 1 }[e.key];
+    if (j === undefined) return;
+    e.preventDefault();
+    const card = cards[Math.max(0, Math.min(cards.length - 1, j))];
+    card.click();
+    card.focus({ preventScroll: true });
+    revealCard(card);
+  });
+}
+
 function bindLayoutModes() {
   const opts = { preview: false };
-  document.querySelectorAll("#per-seg [data-per]").forEach((b) => { b.onclick = () => update({ perPage: b.dataset.per }, opts); });
-  document.querySelectorAll("#orient-seg [data-orient]").forEach((b) => { b.onclick = () => update({ orientation: b.dataset.orient }, opts); });
-  document.querySelectorAll("#fill-seg [data-fill]").forEach((b) => { b.onclick = () => update({ notesFill: b.dataset.fill }, opts); });
-  $("#notes-header").onchange = (e) => update({ notesHeader: e.target.checked }, opts);
+  document.querySelectorAll("#preset-filter [data-filter]").forEach((b) => { b.onclick = () => chooseFilter(b.dataset.filter); });
+  document.querySelectorAll("#orient-seg [data-orient]").forEach((b) => { b.onclick = () => chooseOrientation(b.dataset.orient); });
+  document.querySelectorAll("#fill-seg [data-fill]").forEach((b) => { b.onclick = () => update({ notesFillStyle: b.dataset.fill }, opts); });
+  $("#notes-header").onchange = (e) => update({ showNotesHeader: e.target.checked }, opts);
+  bindCarousel();
   const rateEdit = $("#rate-edit");
   $("#rate-btn").onclick = () => { rateEdit.hidden = !rateEdit.hidden; $("#rate-btn").setAttribute("aria-expanded", String(!rateEdit.hidden)); };
   document.querySelectorAll("#rate-edit [data-rate]").forEach((b) => { b.onclick = () => update({ costPerPage: +b.dataset.rate }, opts); });
