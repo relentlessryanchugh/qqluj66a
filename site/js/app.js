@@ -1,6 +1,7 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, protectRegions, renderPage } from "./engine.js?v=1d61fa4e02";
-import { INK_WINDOW } from "./filters.js?v=1d61fa4e02";
-import { DEFAULT_PRESET, NOTE_FILLS, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slotDecor } from "./layout.js?v=1d61fa4e02";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=8be3af7ad1";
+import { boundsOf, cleanZone, findObjectBox, moveZone, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=8be3af7ad1";
+import { INK_WINDOW } from "./filters.js?v=8be3af7ad1";
+import { DEFAULT_PRESET, NOTE_FILLS, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slotDecor } from "./layout.js?v=8be3af7ad1";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 /** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */
@@ -37,9 +38,9 @@ const CURRENCIES = ["₹", "$", "€", "£", "Rs"];
 
 const state = {
   sources: [], pages: [], current: 0, nextId: 1,
-  settings: loadSettings(), logo: null, logoBefore: null, pageEdits: {}, compare: false, logoMode: false,
-  // Protect Area boxes: { x, y, width, height } as fractions (0–1) of the page as shown, shape, page key or null for every page
-  protect: [], areaTool: "logo", protectShape: "rectangle",
+  settings: loadSettings(), logo: null, pageEdits: {}, compare: false, logoMode: false,
+  // page zones (Protect, Invert, White-out): see zones.js. zoom: 1 = the page fits the stage
+  zones: [], zoom: 1,
 };
 let pool = null;
 let exportAbort = null;
@@ -206,7 +207,7 @@ function removeSource(id) {
     if (baseCache.key === p.key) Object.assign(baseCache, { key: null, width: 0, img: null, boxes: null });
   }
   const gone = new Set(state.pages.filter((p) => p.source === src).map((p) => p.key));
-  state.protect = state.protect.filter((b) => !gone.has(b.page));
+  state.zones = state.zones.filter((z) => !gone.has(z.page));
   state.pages = state.pages.filter((p) => p.source !== src);
   if (src.doc) src.doc.loadingTask.destroy().catch((err) => console.error(`Closing ${src.name} failed`, err));
   if (!state.pages.length) { location.reload(); return; }
@@ -355,7 +356,7 @@ function applyRange(text) {
 // ------------------------------------------------------------------ preview
 function pageEdit(page) {
   const e = state.pageEdits[page.key];
-  return e && ((e.invertMode && e.invertMode !== "auto") || e.brightnessOffset || e.contrastOffset) ? e : null;
+  return e && ((e.invertMode && e.invertMode !== "auto") || e.brightnessOffset || e.contrastOffset || e.deepenInk || e.skipLogoRemoval || e.skipAutoPreserve) ? e : null;
 }
 
 /** Style filters plus invert, as the pipeline expects them. */
@@ -379,10 +380,10 @@ function filterMessage(page, filters, renderWidth, imageBoxes = null) {
   };
 }
 
-/** The page's own edits plus the Protect Area boxes that apply to it (only when a style changes pixels). */
+/** The page's own edits plus its zones (Protect zones only when a style changes pixels). */
 function touchFor(page, filters) {
   const edit = pageEdit(page);
-  const regions = filters.length && edit?.invertMode !== "keep-original" ? protectRegions(state.protect, page.key) : [];
+  const regions = zoneRegions(state.zones, page.key, filters.length > 0 && edit?.invertMode !== "keep-original");
   return regions.length ? { ...(edit || {}), regions } : edit || undefined;
 }
 
@@ -414,19 +415,18 @@ async function updatePreview() {
   $("#preview-busy").hidden = false;
   try {
     const wrap = $("#canvas-wrap");
-    const width = Math.max(480, Math.min(1800, Math.round((wrap.clientWidth - 40) * (window.devicePixelRatio || 1))));
-    let img = await baseImage(page, width);
+    // zoomed in, the page is rendered bigger so small text stays sharp
+    const width = Math.max(480, Math.min(state.zoom > 1 ? 2800 : 1800, Math.round((wrap.clientWidth - 40) * (window.devicePixelRatio || 1) * state.zoom)));
+    const base = await baseImage(page, width);
     if (ctl.signal.aborted) return;
-    if (!state.compare) {
-      const msg = filterMessage(page, state.settings.filters, img.width, baseCache.key === page.key ? baseCache.boxes : null);
-      if (needsWork(msg)) img = await pool.run(img, msg, { signal: ctl.signal });
-    }
+    const t0 = performance.now();
+    const msg = filterMessage(page, state.settings.filters, base.width, baseCache.key === page.key ? baseCache.boxes : null);
+    const img = needsWork(msg) ? await pool.run(base, msg, { signal: ctl.signal, urgent: true }) : base;
     if (ctl.signal.aborted) return;
-    const canvas = $("#preview");
-    canvas.width = img.width;
-    canvas.height = img.height;
-    canvas.getContext("2d").putImageData(img, 0, 0);
-    fitPreview();
+    $("#preview").dataset.filterMs = String(Math.round(performance.now() - t0)); // wait + filter, as the user sees it
+    $("#preview").dataset.workMs = String(Math.round(img.filterMs ?? 0)); // the filter alone
+    Object.assign(shownCache, { key: page.key, width, img });
+    paintPreview(state.compare ? base : img);
   } catch (err) {
     if (err?.name !== "AbortError") console.error(err);
   } finally {
@@ -434,13 +434,21 @@ async function updatePreview() {
   }
 }
 
-/** Scale the preview canvas (CSS size) to fit the stage without cropping. */
+function paintPreview(img) {
+  const canvas = $("#preview");
+  const resized = canvas.width !== img.width || canvas.height !== img.height;
+  if (resized) { canvas.width = img.width; canvas.height = img.height; }
+  canvas.getContext("2d").putImageData(img, 0, 0);
+  if (resized) fitPreview();
+}
+
+/** Scale the preview canvas (CSS size) to fit the stage without cropping, times the zoom. */
 function fitPreview() {
   const canvas = $("#preview");
   const wrap = $("#canvas-wrap");
   if (!canvas.width) return;
   const availW = wrap.clientWidth - 40, availH = wrap.clientHeight - 40;
-  const k = Math.min(availW / canvas.width, availH > 120 ? availH / canvas.height : Infinity);
+  const k = Math.min(availW / canvas.width, availH > 120 ? availH / canvas.height : Infinity) * state.zoom;
   canvas.style.width = `${Math.floor(canvas.width * k)}px`;
   canvas.style.height = `${Math.floor(canvas.height * k)}px`;
   positionLogoBox();
@@ -452,7 +460,9 @@ function selectPage(i) {
   document.querySelectorAll(".thumb").forEach((li, k) => li.classList.toggle("current", k === state.current));
   document.querySelector(".thumb.current")?.scrollIntoView({ block: "nearest" });
   updatePageLabel();
-  syncPageEdit();
+  editor.selected = null;
+  editor.hint = "";
+  syncEditor();
   positionLogoBox();
   schedulePreview();
   refreshPresetThumbs();
@@ -563,25 +573,10 @@ function bindControls() {
   $("#range-input").onchange = (e) => applyRange(e.target.value);
   $("#range-input").oninput = (e) => e.target.setCustomValidity("");
 
-  const cmp = $("#compare-btn");
-  cmp.onclick = () => { state.compare = !state.compare; cmp.setAttribute("aria-pressed", String(state.compare)); cmp.textContent = state.compare ? "Show result" : "Show original"; schedulePreview(); };
-
-  // per-page edits
-  const pe = $("#page-edit");
-  $("#page-edit-btn").onclick = () => { pe.hidden = !pe.hidden; $("#page-edit-btn").setAttribute("aria-expanded", String(!pe.hidden)); syncPageEdit(); };
-  const onEdit = () => {
-    const page = state.pages[state.current];
-    const edit = { invertMode: $("#pe-mode").value, brightnessOffset: Number($("#pe-bright").value), contrastOffset: Number($("#pe-contrast").value) };
-    state.pageEdits[page.key] = edit;
-    syncPageEdit();
-    schedulePreview();
-    document.querySelector(`.thumb[data-key="${page.key}"]`)?.classList.toggle("edited", !!pageEdit(page));
-  };
-  $("#pe-mode").onchange = onEdit;
-  $("#pe-bright").oninput = onEdit;
-  $("#pe-contrast").oninput = onEdit;
-  $("#pe-reset").onclick = () => { delete state.pageEdits[state.pages[state.current].key]; syncPageEdit(); schedulePreview(); };
-
+  bindCompare();
+  bindZoom();
+  bindEditor();
+  bindEditorKeys();
   bindAreaTools();
   bindLayoutModes();
 
@@ -597,38 +592,193 @@ function bindControls() {
   window.addEventListener("resize", () => { fitPreview(); clearTimeout(resizeTimer); resizeTimer = setTimeout(schedulePreview, 200); });
 }
 
-function syncPageEdit() {
-  const page = state.pages[state.current];
+// ------------------------------------------------------------------ undo / redo (page edits, zones, logo box)
+const history = { past: [], future: [] };
+const snap = () => JSON.stringify({ pageEdits: state.pageEdits, zones: state.zones, logo: state.logo });
+/** Remember the state before a change, so Undo can bring it back. */
+function checkpoint() {
+  history.past.push(snap());
+  if (history.past.length > 200) history.past.shift();
+  history.future.length = 0;
+  syncUndo();
+}
+function travel(from, to) {
+  if (!from.length) return;
+  to.push(snap());
+  const s = JSON.parse(from.pop());
+  state.pageEdits = s.pageEdits || {};
+  state.zones = (s.zones || []).map(cleanZone).filter(Boolean);
+  state.logo = s.logo || null;
+  if (!state.zones.some((z) => z.id === editor.selected)) editor.selected = null;
+  syncUndo();
+  editsChanged();
+}
+const undo = () => travel(history.past, history.future);
+const redo = () => travel(history.future, history.past);
+function syncUndo() {
+  $("#undo-btn").disabled = $("#area-undo").disabled = !history.past.length;
+  $("#redo-btn").disabled = !history.future.length;
+}
+
+// ------------------------------------------------------------------ page editor (Final Touch)
+const TONES = ["auto", "skip-invert", "force-invert", "keep-original"];
+const ZONE_TOOLS = ["select", "auto", "protect", "invert", "whiteout"];
+const ZONE_NAME = { protect: "Protect", invert: "Invert", whiteout: "White-out" };
+const ZONE_HINTS = {
+  select: "Click a zone to select it. Drag it to move, drag a handle to resize, or use the arrow keys.",
+  auto: "Click a photo or diagram to protect it.",
+  protect: "Drag over an area to keep it exactly as on the slide.",
+  invert: "Drag over an area to flip only that part, like a dark snippet on a white page.",
+  whiteout: "Drag over a stray mark or header to erase it on this page.",
+};
+const editor = { open: false, tool: "auto", shape: "rectangle", selected: null, drag: null, draft: null, hint: "" };
+let zoneSeq = 1;
+const curPage = () => state.pages[state.current];
+const newZoneId = () => `z${zoneSeq++}`;
+
+/** Change this page's own settings (tone, sliders, toggles); an empty edit is dropped. */
+function setPageEdit(patch) {
+  const page = curPage();
+  if (!page) return;
+  state.pageEdits[page.key] = { ...(state.pageEdits[page.key] || {}), ...patch };
+  if (!pageEdit(page)) delete state.pageEdits[page.key];
+  editsChanged();
+}
+
+let presetThumbTimer = 0;
+/** Something a page shows changed: redraw the overlay, controls, thumbnail badges and preview. */
+function editsChanged() {
+  syncEditor();
+  positionLogoBox();
+  markEditedThumbs();
+  schedulePreview();
+  clearTimeout(presetThumbTimer);
+  presetThumbTimer = setTimeout(refreshPresetThumbs, 300);
+}
+
+function openEditor(on) {
+  if (on && state.logoMode) setLogoMode(false);
+  editor.open = on;
+  editor.selected = null;
+  $("#editor").hidden = !on;
+  $("#edit-btn").setAttribute("aria-pressed", String(on));
+  syncEditor();
+  positionLogoBox();
+  fitPreview(); // the editor takes room from the stage
+}
+
+function syncEditor() {
+  const page = curPage();
   if (!page) return;
   const e = state.pageEdits[page.key] || {};
-  $("#pe-mode").value = e.invertMode || "auto";
+  const tone = e.invertMode || "auto";
+  document.querySelectorAll("#tone-seg [data-tone]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.tone === tone)));
+  $("#pe-deepen").checked = !!e.deepenInk;
+  $("#pe-skip-logo").checked = !!e.skipLogoRemoval;
+  $("#pe-skip-auto").checked = !!e.skipAutoPreserve;
   $("#pe-bright").value = e.brightnessOffset || 0;
   $("#pe-contrast").value = e.contrastOffset || 0;
   $("#pe-bright-out").textContent = String(e.brightnessOffset || 0);
   $("#pe-contrast-out").textContent = String(e.contrastOffset || 0);
+  document.querySelectorAll("#zone-tool [data-tool]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.tool === editor.tool)));
+  document.querySelectorAll("#zone-shape [data-shape]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.shape === editor.shape)));
+  const draws = ["protect", "invert", "whiteout"].includes(editor.tool);
+  $("#zone-shape").hidden = !draws;
+  $("#zone-all-wrap").hidden = editor.tool !== "protect" && editor.tool !== "auto";
+  $("#zone-hint").textContent = editor.hint || ZONE_HINTS[editor.tool];
+  $("#canvas-wrap").classList.toggle("drawing", state.logoMode || (editor.open && editor.tool !== "select"));
+  // this page's zones as a list, so they can be reached and changed from the keyboard too
+  const zones = zonesOn(state.zones, page.key);
+  const count = {};
+  $("#zone-list").replaceChildren(...zones.map((z) => {
+    count[z.kind] = (count[z.kind] || 0) + 1;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `zone-chip zone-${z.kind}`;
+    b.dataset.zone = z.id;
+    b.textContent = `${ZONE_NAME[z.kind]} ${count[z.kind]}${z.page ? "" : " · all pages"}`;
+    b.setAttribute("aria-pressed", String(z.id === editor.selected));
+    b.onclick = () => selectZone(z.id === editor.selected ? null : z.id);
+    return b;
+  }));
+  const sel = state.zones.find((z) => z.id === editor.selected);
+  $("#zone-dup").disabled = $("#zone-del").disabled = !sel;
+  $("#zone-poly").disabled = !sel || sel.shape === "polygon";
+  const edited = !!pageEdit(page) || state.zones.some((z) => z.page === page.key);
+  $("#pe-reset").disabled = !edited;
 }
 
-// ------------------------------------------------------------------ area tools (Remove logo, Protect area)
-const AREA_HINTS = {
-  logo: "Drag over the logo on the preview. The same spot is cleared on every page.",
-  protect: "Drag over a diagram or photo to keep it exactly as on the slide. This page only, unless All pages is ticked.",
-};
-
-/** Open the drawing bar with a tool ("logo" or "protect"), switch tools, or close it (on = false). */
-function setLogoMode(on, tool = state.areaTool) {
-  state.logoMode = on;
-  state.areaTool = tool;
-  for (const b of document.querySelectorAll("#logo-btn, #protect-btn")) b.setAttribute("aria-pressed", String(on && b.dataset.tool === tool));
-  document.querySelectorAll("#tool-seg [data-tool]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.tool === tool)));
-  $("#logo-bar").hidden = !on;
-  $("#canvas-wrap").classList.toggle("drawing", on);
-  $("#area-hint").textContent = AREA_HINTS[tool];
-  $("#protect-all-wrap").hidden = tool !== "protect";
-  $("#logo-shape").value = tool === "protect" ? state.protectShape : state.logo?.shape || "ellipse";
-  if (on && state.compare) $("#compare-btn").click();
+function selectZone(id) {
+  editor.selected = id;
+  syncEditor();
   positionLogoBox();
+  if (id) $(`#zone-list [data-zone="${id}"]`)?.focus({ preventScroll: true });
 }
 
+function setZone(z) {
+  state.zones = state.zones.map((x) => (x.id === z.id ? z : x));
+}
+
+function addZone(z) {
+  const clean = cleanZone(z);
+  if (!clean) return null;
+  checkpoint();
+  state.zones = [...state.zones, clean];
+  editor.selected = clean.id;
+  editsChanged();
+  return clean;
+}
+
+function deleteZone(id = editor.selected) {
+  if (!id) return;
+  checkpoint();
+  state.zones = state.zones.filter((z) => z.id !== id);
+  editor.selected = null;
+  editsChanged();
+}
+
+function duplicateZone() {
+  const z = state.zones.find((x) => x.id === editor.selected);
+  if (!z) return;
+  const off = Math.min(0.02, 1 - z.x - z.width, 1 - z.y - z.height);
+  addZone({ ...moveZone(z, off, off), id: newZoneId() });
+}
+
+let nudgeAt = 0;
+function nudgeZone(dx, dy) {
+  const z = state.zones.find((x) => x.id === editor.selected);
+  if (!z) return;
+  if (performance.now() - nudgeAt > 700) checkpoint(); // a run of key presses is one Undo step
+  nudgeAt = performance.now();
+  setZone(moveZone(z, dx, dy));
+  editsChanged();
+}
+
+function resetPage() {
+  const page = curPage();
+  if (!page || (!state.pageEdits[page.key] && !state.zones.some((z) => z.page === page.key))) return;
+  checkpoint();
+  delete state.pageEdits[page.key];
+  state.zones = state.zones.filter((z) => z.page !== page.key);
+  editor.selected = null;
+  editsChanged();
+}
+
+/** Click to protect: find the picture or diagram under (fx, fy) on the page as rendered for the preview. */
+function protectAt(fx, fy) {
+  const page = curPage();
+  if (baseCache.key !== page.key || !baseCache.img) { editor.hint = "One moment: the page is still loading."; syncEditor(); return; }
+  const box = findObjectBox(baseCache.img, fx, fy, baseCache.boxes || []);
+  if (!box) {
+    editor.hint = "Nothing stands out there. Pick Protect and drag a box over it instead.";
+    syncEditor();
+    return;
+  }
+  editor.hint = "Protected. Drag the corners to adjust, or make it a free shape.";
+  addZone({ id: newZoneId(), kind: "protect", shape: "rectangle", x: box.x, y: box.y, width: box.width, height: box.height, page: $("#zone-all").checked ? null : page.key });
+}
+
+// ------------------------------------------------------------------ overlay: logo box and zones
 /** A box given as fractions of the page, placed over the preview canvas (CSS pixels inside the wrap). */
 function boxStyle(f) {
   const c = $("#preview").getBoundingClientRect();
@@ -642,126 +792,338 @@ function boxStyle(f) {
   };
 }
 
-const protectOnPage = (key) => state.protect.filter((b) => !b.page || b.page === key);
+function zoneShape(z) {
+  const attrs = { class: `zone zone-${z.kind}${z.id === editor.selected ? " sel" : ""}`, "data-zone": z.id, "vector-effect": "non-scaling-stroke" };
+  if (z.shape === "polygon") return svgEl("polygon", { ...attrs, points: z.points.map((p) => `${p.x},${p.y}`).join(" ") });
+  if (z.shape === "ellipse") return svgEl("ellipse", { ...attrs, cx: z.x + z.width / 2, cy: z.y + z.height / 2, rx: z.width / 2, ry: z.height / 2 });
+  return svgEl("rect", { ...attrs, x: z.x, y: z.y, width: z.width, height: z.height });
+}
 
-/** Draw the logo box and this page's Protect Area boxes over the preview while a tool is open. */
+function handle(name, x, y, label) {
+  const h = document.createElement("span");
+  h.className = "zone-handle";
+  h.dataset.handle = name;
+  h.title = label;
+  h.style.left = `${x * 100}%`;
+  h.style.top = `${y * 100}%`;
+  return h;
+}
+
+/** Draw the logo box (while Remove logo is open) and this page's zones (while the editor is open). */
 function positionLogoBox() {
   const box = $("#logo-box");
   const L = state.logo;
-  if (!state.logoMode || !L) box.hidden = true;
+  if (!state.logoMode || !L || state.compare) box.hidden = true;
   else {
     box.hidden = false;
     box.classList.toggle("ellipse", L.shape !== "rectangle");
     Object.assign(box.style, boxStyle({ x: L.x / 100, y: L.y / 100, width: L.width / 100, height: L.height / 100 }));
   }
-  const layer = $("#protect-layer");
-  const page = state.pages[state.current];
-  if (!state.logoMode || !page) { layer.replaceChildren(); return; }
-  layer.replaceChildren(...[...protectOnPage(page.key), ...(state.drawingProtect ? [state.drawingProtect] : [])].map((b) => {
-    const d = document.createElement("div");
-    d.className = `protect-box${b.shape === "ellipse" ? " ellipse" : ""}`;
-    Object.assign(d.style, boxStyle(b));
-    const badge = document.createElement("span");
-    badge.className = "area-badge";
-    badge.textContent = b.page ? "Keep" : "Keep · all pages";
-    d.append(badge);
-    if (b !== state.drawingProtect) {
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "area-del";
-      del.textContent = "×";
-      del.setAttribute("aria-label", "Delete this protected area");
-      del.onclick = () => removeProtect(b);
-      d.append(del);
-    }
-    return d;
-  }));
+  const layer = $("#zone-layer");
+  const page = curPage();
+  layer.hidden = !editor.open || !page || state.compare || !$("#preview").width;
+  if (layer.hidden) { layer.replaceChildren(); return; }
+  Object.assign(layer.style, boxStyle({ x: 0, y: 0, width: 1, height: 1 }));
+  const zones = [...zonesOn(state.zones, page.key), ...(editor.draft ? [editor.draft] : [])];
+  const svg = svgEl("svg", { class: "zone-svg", viewBox: "0 0 1 1", preserveAspectRatio: "none", "aria-hidden": "true" });
+  svg.append(...zones.map(zoneShape));
+  const nodes = [svg];
+  const count = {};
+  for (const z of zones) {
+    count[z.kind] = (count[z.kind] || 0) + 1;
+    const tag = document.createElement("span");
+    tag.className = `area-badge zone-tag zone-${z.kind}`;
+    tag.textContent = z === editor.draft ? ZONE_NAME[z.kind] : `${ZONE_NAME[z.kind]} ${count[z.kind]}${z.page ? "" : " · all pages"}`;
+    tag.style.left = `${z.x * 100}%`;
+    tag.style.top = `${z.y * 100}%`;
+    nodes.push(tag);
+  }
+  const sel = zones.find((z) => z.id === editor.selected);
+  if (sel && sel.shape === "polygon") sel.points.forEach((p, i) => nodes.push(handle(`v${i}`, p.x, p.y, "Drag to move this point")));
+  else if (sel) {
+    const { x, y, width: w, height: h } = sel;
+    nodes.push(handle("nw", x, y, "Drag to resize"), handle("ne", x + w, y, "Drag to resize"), handle("sw", x, y + h, "Drag to resize"), handle("se", x + w, y + h, "Drag to resize"));
+  }
+  layer.replaceChildren(...nodes);
 }
 
-function areasChanged() {
-  positionLogoBox();
-  schedulePreview();
-  refreshPresetThumbs();
-  markEditedThumbs();
-}
-
-function removeProtect(b) {
-  state.protect = state.protect.filter((x) => x !== b);
-  areasChanged();
-}
-
-/** Thumbnails of pages with their own edits or Protect Area boxes get a marker. */
+/** Thumbnails of pages with their own edits or zones get an "Edited" badge. */
 function markEditedThumbs() {
   for (const li of document.querySelectorAll(".thumb")) {
     const p = state.pages.find((x) => x.key === li.dataset.key);
-    li.classList.toggle("edited", !!p && (!!pageEdit(p) || state.protect.some((b) => b.page === p.key)));
+    const edited = !!p && (!!pageEdit(p) || state.zones.some((z) => z.page === p.key));
+    li.classList.toggle("edited", edited);
+    li.querySelector(".num")?.setAttribute("aria-label", `Page ${li.querySelector(".num").textContent}${edited ? ", edited" : ""}`);
   }
+}
+
+// ------------------------------------------------------------------ pointer: draw, select, move, resize, pan
+/** Keep getting a pointer's moves while it is down; a pointer that has already gone (or a synthetic event) is ignored. */
+function setCapture(el, ev) {
+  try { el.setPointerCapture(ev.pointerId); } catch { /* no active pointer with that id */ }
+}
+function framePoint(ev) {
+  const r = $("#preview").getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) };
+}
+const rectFrom = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) });
+const zoomed = () => { const w = $("#canvas-wrap"); return w.scrollWidth > w.clientWidth + 1 || w.scrollHeight > w.clientHeight + 1; };
+
+function bindStagePointer() {
+  const wrap = $("#canvas-wrap");
+  wrap.addEventListener("pointerdown", (ev) => {
+    if (state.logoMode || !curPage() || (ev.pointerType === "mouse" && ev.button !== 0 && ev.button !== 1)) return;
+    const f = framePoint(ev);
+    const onHandle = ev.target.closest?.("[data-handle]");
+    const onZone = ev.target.closest?.("[data-zone]");
+    let drag = null;
+    if (ev.button === 1 || (!editor.open && zoomed())) drag = { kind: "pan" };
+    else if (!editor.open) return;
+    else if (onHandle) drag = { kind: "resize", handle: onHandle.dataset.handle, zone: state.zones.find((z) => z.id === editor.selected) };
+    else if (onZone && onZone.dataset.zone !== editor.draft?.id) {
+      selectZone(onZone.dataset.zone);
+      drag = { kind: "move", zone: state.zones.find((z) => z.id === onZone.dataset.zone) };
+    } else if (editor.tool === "select") {
+      if (editor.selected) selectZone(null);
+      if (!zoomed()) return;
+      drag = { kind: "pan" };
+    } else if (editor.tool === "auto") drag = { kind: "click" };
+    else {
+      if (editor.selected) selectZone(null);
+      const page = curPage();
+      drag = { kind: editor.shape === "polygon" ? "lasso" : "draw", points: [f] };
+      editor.draft = { id: newZoneId(), kind: editor.tool, shape: editor.shape === "polygon" ? "polygon" : editor.shape, x: f.x, y: f.y, width: 0, height: 0, points: editor.shape === "polygon" ? [f] : undefined, page: editor.tool === "protect" && $("#zone-all").checked ? null : page.key };
+    }
+    if (!drag || (drag.kind !== "pan" && drag.kind !== "click" && drag.kind !== "draw" && drag.kind !== "lasso" && !drag.zone)) return;
+    Object.assign(drag, { id: ev.pointerId, start: f, cx: ev.clientX, cy: ev.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop, changed: false });
+    editor.drag = drag;
+    setCapture(wrap, ev);
+    if (drag.kind === "pan") wrap.classList.add("panning");
+    ev.preventDefault();
+  });
+
+  wrap.addEventListener("pointermove", (ev) => {
+    const d = editor.drag;
+    if (!d || ev.pointerId !== d.id) return;
+    const f = framePoint(ev);
+    if (d.kind === "pan") { wrap.scrollLeft = d.sl - (ev.clientX - d.cx); wrap.scrollTop = d.st - (ev.clientY - d.cy); return; }
+    if (d.kind === "click") return;
+    if (d.kind === "draw") { Object.assign(editor.draft, rectFrom(d.start, f)); positionLogoBox(); return; }
+    if (d.kind === "lasso") {
+      const last = d.points[d.points.length - 1];
+      if (Math.hypot(f.x - last.x, f.y - last.y) < 0.003) return;
+      d.points.push(f);
+      editor.draft = { ...editor.draft, points: d.points.slice(), ...boundsOf(d.points) };
+      positionLogoBox();
+      return;
+    }
+    if (!d.changed) { checkpoint(); d.changed = true; } // the first real change of a move or resize is one Undo step
+    let z = d.zone;
+    if (d.kind === "move") z = moveZone(d.zone, f.x - d.start.x, f.y - d.start.y);
+    else if (d.handle.startsWith("v")) {
+      const points = d.zone.points.map((p, i) => (`v${i}` === d.handle ? f : p));
+      z = { ...d.zone, points, ...boundsOf(points) };
+    } else {
+      const { x, y, width: w, height: h } = d.zone;
+      const fixed = { x: d.handle.includes("w") ? x + w : x, y: d.handle.includes("n") ? y + h : y };
+      z = { ...d.zone, ...rectFrom(fixed, f) };
+      if (z.shape === "polygon") z = d.zone; // polygons resize by their points
+    }
+    setZone(z);
+    positionLogoBox();
+    schedulePreview();
+  });
+
+  const end = (ev, cancelled) => {
+    const d = editor.drag;
+    if (!d || ev.pointerId !== d.id) return;
+    editor.drag = null;
+    wrap.classList.remove("panning");
+    if (cancelled) { editor.draft = null; positionLogoBox(); return; }
+    const f = framePoint(ev);
+    if (d.kind === "click" && Math.hypot(ev.clientX - d.cx, ev.clientY - d.cy) < 6) protectAt(f.x, f.y);
+    else if (d.kind === "draw" || d.kind === "lasso") {
+      const draft = editor.draft;
+      editor.draft = null;
+      if (d.kind === "lasso" && d.points.length >= 3) Object.assign(draft, { points: simplifyPath(d.points), ...boundsOf(simplifyPath(d.points)) });
+      if (draft.width >= 0.008 && draft.height >= 0.008) { editor.hint = ""; addZone(draft); }
+      else positionLogoBox();
+    } else if (d.changed) editsChanged();
+  };
+  wrap.addEventListener("pointerup", (ev) => end(ev, false));
+  wrap.addEventListener("pointercancel", (ev) => end(ev, true));
+  wrap.addEventListener("wheel", (ev) => {
+    if (!ev.ctrlKey) return;
+    ev.preventDefault();
+    stepZoom(ev.deltaY < 0 ? 1 : -1);
+  }, { passive: false });
+}
+
+// ------------------------------------------------------------------ Remove logo
+function setLogoMode(on) {
+  if (on && editor.open) openEditor(false);
+  state.logoMode = on;
+  $("#logo-btn").setAttribute("aria-pressed", String(on));
+  $("#logo-bar").hidden = !on;
+  $("#canvas-wrap").classList.toggle("drawing", on);
+  $("#logo-shape").value = state.logo?.shape || "ellipse";
+  if (on) setCompare(false);
+  positionLogoBox();
+  fitPreview();
 }
 
 function bindLogoDrawing() {
   const canvas = $("#preview");
-  let start = null;
-  const frac = (ev) => {
-    const r = canvas.getBoundingClientRect();
-    return { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) };
-  };
-  const rectFrom = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) });
+  let start = null, before = null, changed = false;
   canvas.addEventListener("pointerdown", (ev) => {
     if (!state.logoMode) return;
-    start = frac(ev);
-    if (state.areaTool === "logo") state.logoBefore = state.logo; // restored by Undo, or if the system cancels the gesture
-    canvas.setPointerCapture(ev.pointerId);
+    start = framePoint(ev);
+    before = state.logo;
+    changed = false;
+    setCapture(canvas, ev);
   });
   canvas.addEventListener("pointermove", (ev) => {
     if (!start) return;
-    const r = rectFrom(start, frac(ev));
-    if (state.areaTool === "logo") state.logo = { x: r.x * 100, y: r.y * 100, width: r.width * 100, height: r.height * 100, shape: $("#logo-shape").value };
-    else state.drawingProtect = { ...r, shape: state.protectShape, page: $("#protect-all").checked ? null : state.pages[state.current].key };
+    const r = rectFrom(start, framePoint(ev));
+    if (!changed) { checkpoint(); changed = true; }
+    state.logo = { x: r.x * 100, y: r.y * 100, width: r.width * 100, height: r.height * 100, shape: $("#logo-shape").value };
     positionLogoBox();
   });
   canvas.addEventListener("pointerup", () => {
     if (!start) return;
     start = null;
-    if (state.areaTool === "logo") {
-      if (state.logo && (state.logo.width < 0.5 || state.logo.height < 0.5)) state.logo = state.logoBefore;
-    } else {
-      const b = state.drawingProtect;
-      state.drawingProtect = null;
-      if (b && b.width >= 0.005 && b.height >= 0.005) state.protect.push(b);
-    }
-    areasChanged();
+    if (changed && state.logo && (state.logo.width < 0.5 || state.logo.height < 0.5)) { state.logo = before; history.past.pop(); syncUndo(); }
+    if (changed) editsChanged();
   });
   // a scroll, system gesture or second finger interrupts the drag: end it and keep what was there
   canvas.addEventListener("pointercancel", () => {
     if (!start) return;
     start = null;
-    if (state.areaTool === "logo") state.logo = state.logoBefore;
-    state.drawingProtect = null;
+    if (changed) { state.logo = before; history.past.pop(); syncUndo(); }
     positionLogoBox();
   });
 }
 
 function bindAreaTools() {
-  for (const b of document.querySelectorAll("#logo-btn, #protect-btn")) {
-    b.onclick = () => setLogoMode(!(state.logoMode && state.areaTool === b.dataset.tool), b.dataset.tool);
-  }
-  document.querySelectorAll("#tool-seg [data-tool]").forEach((b) => { b.onclick = () => setLogoMode(true, b.dataset.tool); });
+  $("#logo-btn").onclick = () => setLogoMode(!state.logoMode);
   $("#logo-done").onclick = () => setLogoMode(false);
-  $("#logo-clear").onclick = () => {
-    if (state.areaTool === "logo") { state.logoBefore = state.logo; state.logo = null; }
-    else { const key = state.pages[state.current]?.key; state.protect = state.protect.filter((b) => b.page && b.page !== key); }
-    areasChanged();
-  };
-  $("#area-undo").onclick = () => {
-    if (state.areaTool === "logo") { const prev = state.logoBefore; state.logoBefore = state.logo; state.logo = prev; }
-    else state.protect.pop();
-    areasChanged();
-  };
-  $("#logo-shape").onchange = (e) => {
-    if (state.areaTool === "protect") { state.protectShape = e.target.value; return; }
-    if (state.logo) { state.logo.shape = e.target.value; areasChanged(); }
-  };
+  $("#logo-clear").onclick = () => { if (!state.logo) return; checkpoint(); state.logo = null; editsChanged(); };
+  $("#area-undo").onclick = undo;
+  $("#logo-shape").onchange = (e) => { if (state.logo) { checkpoint(); state.logo = { ...state.logo, shape: e.target.value }; editsChanged(); } };
   bindLogoDrawing();
+}
+
+function bindEditor() {
+  $("#edit-btn").onclick = () => openEditor(!editor.open);
+  $("#edit-done").onclick = () => openEditor(false);
+  document.querySelectorAll("#tone-seg [data-tone]").forEach((b) => {
+    b.onclick = () => { checkpoint(); setPageEdit({ invertMode: b.dataset.tone }); };
+  });
+  const toggle = (id, key) => { $(id).onchange = (e) => { checkpoint(); setPageEdit({ [key]: e.target.checked }); }; };
+  toggle("#pe-deepen", "deepenInk");
+  toggle("#pe-skip-logo", "skipLogoRemoval");
+  toggle("#pe-skip-auto", "skipAutoPreserve");
+  // a slider drag is one Undo step: remember the state when it starts
+  for (const [id, key] of [["#pe-bright", "brightnessOffset"], ["#pe-contrast", "contrastOffset"]]) {
+    let sliding = false;
+    $(id).oninput = (e) => { if (!sliding) { checkpoint(); sliding = true; } setPageEdit({ [key]: Number(e.target.value) }); };
+    $(id).onchange = () => { sliding = false; };
+  }
+  $("#pe-reset").onclick = resetPage;
+  document.querySelectorAll("#zone-tool [data-tool]").forEach((b) => {
+    b.onclick = () => { editor.tool = b.dataset.tool; editor.hint = ""; syncEditor(); };
+  });
+  document.querySelectorAll("#zone-shape [data-shape]").forEach((b) => {
+    b.onclick = () => { editor.shape = b.dataset.shape; syncEditor(); };
+  });
+  $("#zone-dup").onclick = duplicateZone;
+  $("#zone-del").onclick = () => deleteZone();
+  $("#zone-poly").onclick = () => {
+    const z = state.zones.find((x) => x.id === editor.selected);
+    if (!z || z.shape === "polygon") return;
+    checkpoint();
+    setZone(toPolygon(z));
+    editor.hint = "Drag the points to follow the outline.";
+    editsChanged();
+  };
+  $("#undo-btn").onclick = undo;
+  $("#redo-btn").onclick = redo;
+  bindStagePointer();
+  syncUndo();
+}
+
+// ------------------------------------------------------------------ compare and zoom
+const shownCache = { key: null, width: 0, img: null }; // the last filtered preview, so Compare can switch back at once
+function setCompare(on) {
+  if (state.compare === on) return;
+  state.compare = on;
+  $("#compare-btn").setAttribute("aria-pressed", String(on));
+  $("#compare-tag").hidden = !on;
+  const page = curPage();
+  const img = on ? (baseCache.key === page?.key ? baseCache.img : null) : (shownCache.key === page?.key && shownCache.width === baseCache.width ? shownCache.img : null);
+  if (img) paintPreview(img);
+  else schedulePreview();
+  positionLogoBox();
+}
+
+function bindCompare() {
+  const btn = $("#compare-btn");
+  btn.addEventListener("pointerdown", (ev) => { setCapture(btn, ev); setCompare(true); });
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) btn.addEventListener(t, () => setCompare(false));
+  btn.addEventListener("keydown", (ev) => { if ((ev.key === "Enter" || ev.key === " ") && !ev.repeat) { ev.preventDefault(); setCompare(true); } });
+  btn.addEventListener("keyup", (ev) => { if (ev.key === "Enter" || ev.key === " ") setCompare(false); });
+  btn.addEventListener("click", (ev) => ev.preventDefault());
+}
+
+const ZOOMS = [1, 1.5, 2, 3, 4];
+/** Zoom the preview (1 = fit the stage), keeping the point at the centre of the view where it is. */
+function setZoom(z) {
+  z = Math.min(4, Math.max(1, z));
+  const wrap = $("#canvas-wrap"), canvas = $("#preview");
+  const fx = canvas.offsetWidth ? (wrap.scrollLeft + wrap.clientWidth / 2 - canvas.offsetLeft) / canvas.offsetWidth : 0.5;
+  const fy = canvas.offsetHeight ? (wrap.scrollTop + wrap.clientHeight / 2 - canvas.offsetTop) / canvas.offsetHeight : 0.5;
+  state.zoom = z;
+  fitPreview();
+  wrap.scrollLeft = canvas.offsetLeft + fx * canvas.offsetWidth - wrap.clientWidth / 2;
+  wrap.scrollTop = canvas.offsetTop + fy * canvas.offsetHeight - wrap.clientHeight / 2;
+  $("#zoom-level").textContent = `${Math.round(z * 100)}%`;
+  $("#zoom-out").disabled = z <= 1;
+  $("#zoom-in").disabled = z >= 4;
+  $("#canvas-wrap").classList.toggle("zoomed", z > 1);
+  positionLogoBox();
+  schedulePreview(); // a sharper render for the new size
+}
+function stepZoom(dir) {
+  const i = ZOOMS.findIndex((z) => z >= state.zoom - 1e-6);
+  setZoom(ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (i < 0 ? 0 : i) + dir))]);
+}
+function bindZoom() {
+  $("#zoom-in").onclick = () => stepZoom(1);
+  $("#zoom-out").onclick = () => stepZoom(-1);
+  $("#zoom-fit").onclick = () => setZoom(1);
+  $("#zoom-out").disabled = true;
+}
+
+/** Keys: Space holds Compare; Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo and redo; with a zone selected, arrows nudge and Delete removes it. */
+function bindEditorKeys() {
+  const typing = (t) => t.closest?.("input:not([type=checkbox]):not([type=range]), select, textarea");
+  window.addEventListener("keydown", (e) => {
+    if ($("#workspace").hidden || typing(e.target)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
+    if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); stepZoom(1); return; }
+    if (mod && e.key === "-") { e.preventDefault(); stepZoom(-1); return; }
+    if (e.key === " " && !e.repeat && (e.target === document.body || e.target.closest("#canvas-wrap"))) { e.preventDefault(); setCompare(true); return; }
+    if (!editor.open || !editor.selected || e.target.closest("input, select, textarea")) return;
+    const step = e.shiftKey ? 0.02 : 0.005;
+    const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (moves[e.key]) { e.preventDefault(); e.stopImmediatePropagation(); nudgeZone(...moves[e.key]); }
+    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteZone(); }
+    else if (e.key === "Escape") selectZone(null);
+  }, true);
+  window.addEventListener("keyup", (e) => { if (e.key === " " && state.compare) setCompare(false); });
+  window.addEventListener("blur", () => setCompare(false));
 }
 
 // ------------------------------------------------------------------ sheet preview
@@ -1034,7 +1396,7 @@ async function doExport() {
   exportAbort = new AbortController();
   const started = performance.now();
   try {
-    const { bytes, pipeline, sheets } = await exportPdf(pages, { ...state.settings, filters: withInvert(state.settings.filters), invertAll: state.settings.invert === "all", logo: state.logo, pageEdits: state.pageEdits, protect: state.protect }, {
+    const { bytes, pipeline, sheets } = await exportPdf(pages, { ...state.settings, filters: withInvert(state.settings.filters), invertAll: state.settings.invert === "all", logo: state.logo, pageEdits: state.pageEdits, zones: state.zones }, {
       pool, signal: exportAbort.signal,
       onProgress: ({ done, total, stage }) => {
         const pct = Math.round((done / total) * 100);

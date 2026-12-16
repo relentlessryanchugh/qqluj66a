@@ -1,8 +1,9 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { isLightPage } from "./filters.js?v=1d61fa4e02";
-import { capViewport, jpegQuality, marginPt, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slotDecor, isMobileDevice } from "./layout.js?v=1d61fa4e02";
+import { isLightPage } from "./filters.js?v=8be3af7ad1";
+import { zoneRegions } from "./zones.js?v=8be3af7ad1";
+import { capViewport, jpegQuality, marginPt, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slotDecor, isMobileDevice } from "./layout.js?v=8be3af7ad1";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -288,7 +289,7 @@ export class FilterPool {
     for (let i = 0; i < size; i++) this.#spawn();
   }
   #spawn() {
-    const w = new Worker(new URL("./filter-worker.js?v=1d61fa4e02", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./filter-worker.js?v=8be3af7ad1", import.meta.url), { type: "module" });
     w.onmessage = (e) => {
       const job = this.busy.get(w);
       this.busy.delete(w);
@@ -296,7 +297,7 @@ export class FilterPool {
       this.#pump();
       if (!job) return;
       if (e.data.error) job.reject(new Error(e.data.error));
-      else job.resolve(new ImageData(new Uint8ClampedArray(e.data.buffer), job.width, job.height));
+      else { const img = new ImageData(new Uint8ClampedArray(e.data.buffer), job.width, job.height); img.filterMs = e.data.ms; job.resolve(img); }
     };
     w.onerror = (e) => this.#lose(w, new Error(`The image filter crashed${e.message ? `: ${e.message}` : ""}`));
     w.onmessageerror = () => this.#lose(w, new Error("The image filter returned unreadable data"));
@@ -320,8 +321,9 @@ export class FilterPool {
    * Process ImageData; resolves to a new ImageData.
    * transfer: hand the pixel buffer to the worker instead of copying it (imageData is unusable afterwards).
    * signal: an aborted job that has not started yet is dropped and rejects with an AbortError.
+   * urgent: the job goes ahead of queued ones (the page on screen before background thumbnails).
    */
-  run(imageData, msg, { transfer = false, signal } = {}) {
+  run(imageData, msg, { transfer = false, signal, urgent = false } = {}) {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) { reject(abortError()); return; }
       const buffer = transfer ? imageData.data.buffer : imageData.data.buffer.slice(0);
@@ -331,7 +333,7 @@ export class FilterPool {
         if (k >= 0) { this.queue.splice(k, 1); reject(abortError()); }
       }, { once: true });
       if (!this.workers.size) this.#spawn();
-      this.queue.push(job);
+      if (urgent) this.queue.unshift(job); else this.queue.push(job);
       this.#pump();
     });
   }
@@ -368,23 +370,19 @@ function filterMessage(settings, pageEdit, imageBoxes = null) {
 }
 
 function hasEdit(edit) {
-  return !!edit && ((edit.invertMode && edit.invertMode !== "auto") || edit.brightnessOffset || edit.contrastOffset || edit.regions?.length);
+  return !!edit && ((edit.invertMode && edit.invertMode !== "auto") || edit.brightnessOffset || edit.contrastOffset
+    || edit.deepenInk || edit.skipLogoRemoval || edit.skipAutoPreserve || edit.regions?.length);
 }
 
-/** Per-page edit plus the Protect Area boxes that apply to the page (they only matter when a style changes pixels). */
+/**
+ * Per-page edit plus the zones that apply to the page. Protect zones only matter when a style changes
+ * pixels; Invert and White-out zones always apply.
+ */
 function editFor(settings, page) {
   const key = `${page.source.id}:${page.index}`;
   const edit = (settings.pageEdits || {})[key];
-  const regions = settings.filters.length && edit?.invertMode !== "keep-original" ? protectRegions(settings.protect, key) : [];
+  const regions = zoneRegions(settings.zones, key, settings.filters.length > 0 && edit?.invertMode !== "keep-original");
   return regions.length ? { ...(edit || {}), regions } : edit;
-}
-
-/** Protect Area boxes (fractions of the page) for one page, as the worker's "preserve" regions (percent). */
-export function protectRegions(boxes, key) {
-  return (boxes || []).filter((b) => !b.page || b.page === key).map((b) => ({
-    action: "preserve", shape: b.shape === "ellipse" ? "ellipse" : "rectangle",
-    x: b.x * 100, y: b.y * 100, width: b.width * 100, height: b.height * 100,
-  }));
 }
 
 /**

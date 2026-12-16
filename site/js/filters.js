@@ -866,10 +866,73 @@ export function applyFilters(px, w, h, filters, preserve = false, windowSize = 3
   if (!gray && !thr) inkRemap(px);
 }
 
+// ------------------------------------------------------------------ deepen faint ink
+/** In place: every row (horizontal) or column of the w×h array a becomes its running max (or min) over ±r. */
+function runExtreme(a, w, h, r, horizontal, isMax, line, pre, suf) {
+  const len = horizontal ? w : h, lines = horizontal ? h : w, st = horizontal ? 1 : w, k = 2 * r + 1;
+  for (let l = 0; l < lines; l++) {
+    const base = horizontal ? l * w : l;
+    for (let i = 0, p = base; i < len; i++, p += st) line[i] = a[p];
+    // van Herk / Gil–Werman: block prefix and suffix extremes give any window of k values in O(1)
+    if (isMax) {
+      for (let i = 0; i < len; i++) pre[i] = i % k === 0 || line[i] > pre[i - 1] ? line[i] : pre[i - 1];
+      for (let i = len - 1; i >= 0; i--) suf[i] = i === len - 1 || (i + 1) % k === 0 || line[i] > suf[i + 1] ? line[i] : suf[i + 1];
+      for (let i = 0, p = base; i < len; i++, p += st) { const s1 = suf[i - r < 0 ? 0 : i - r], p1 = pre[i + r >= len ? len - 1 : i + r]; a[p] = s1 > p1 ? s1 : p1; }
+    } else {
+      for (let i = 0; i < len; i++) pre[i] = i % k === 0 || line[i] < pre[i - 1] ? line[i] : pre[i - 1];
+      for (let i = len - 1; i >= 0; i--) suf[i] = i === len - 1 || (i + 1) % k === 0 || line[i] < suf[i + 1] ? line[i] : suf[i + 1];
+      for (let i = 0, p = base; i < len; i++, p += st) { const s1 = suf[i - r < 0 ? 0 : i - r], p1 = pre[i + r >= len ? len - 1 : i + r]; a[p] = s1 < p1 ? s1 : p1; }
+    }
+  }
+}
+
+/**
+ * Deepen faint ink: pencil, light pen and pale labels get darker, the paper and flat tints do not.
+ * The paper level around each pixel is a morphological closing of its luminance (a max then a min over
+ * a small window), which removes thin dark marks but keeps large areas, so only marks thinner than the
+ * window are found. Each mark's contrast with that paper level is multiplied by up to 2.6; a pixel
+ * within 6 levels of its paper is never changed.
+ */
+export function deepenInk(px, w, h, darkPage = false) {
+  // on a dark slide the same is done to the negative: faint light marks on dark paper get brighter
+  const n = w * h, Y = new Uint8Array(n), flip = darkPage ? 255 : 0;
+  for (let i = 0, j = 0; j < n; i += 4, j++) Y[j] = flip ^ ((px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8);
+  // the paper level is found at half size: each 2×2 cell keeps its darkest value, so a thin mark survives
+  // the shrink and the edge of a flat tint stays at the tint level
+  const hw = (w + 1) >> 1, hh = (h + 1) >> 1, paper = new Uint8Array(hw * hh).fill(255);
+  for (let y = 0; y < h; y++) {
+    const row = (y >> 1) * hw;
+    for (let x = 0; x < w; x++) { const v = Y[y * w + x], k = row + (x >> 1); if (v < paper[k]) paper[k] = v; }
+  }
+  const r = Math.max(1, Math.round(Math.min(w, h) / 280));
+  const L = Math.max(hw, hh), line = new Uint8Array(L), pre = new Uint8Array(L), suf = new Uint8Array(L);
+  runExtreme(paper, hw, hh, r, true, true, line, pre, suf);
+  runExtreme(paper, hw, hh, r, false, true, line, pre, suf);
+  runExtreme(paper, hw, hh, r, true, false, line, pre, suf);
+  runExtreme(paper, hw, hh, r, false, false, line, pre, suf);
+  for (let y = 0, j = 0; y < h; y++) {
+    const row = (y >> 1) * hw;
+    for (let x = 0; x < w; x++, j++) {
+      const d = paper[row + (x >> 1)] - Y[j];
+      if (d <= 6) continue;
+      const t = d >= 30 ? 1 : (d - 6) / 24, delta = Math.round(d * 1.6 * t * t * (3 - 2 * t)), i = j * 4; // the luminance taken off
+      if (darkPage) {
+        px[i] = px[i] + delta < 255 ? px[i] + delta : 255;
+        px[i + 1] = px[i + 1] + delta < 255 ? px[i + 1] + delta : 255;
+        px[i + 2] = px[i + 2] + delta < 255 ? px[i + 2] + delta : 255;
+      } else {
+        px[i] = px[i] > delta ? px[i] - delta : 0;
+        px[i + 1] = px[i + 1] > delta ? px[i + 1] - delta : 0;
+        px[i + 2] = px[i + 2] > delta ? px[i + 2] - delta : 0;
+      }
+    }
+  }
+}
+
 // ------------------------------------------------------------------ page touch-ups
 function isNoop(ft) {
-  return !ft || ((ft.invertMode ?? "auto") === "auto" && !(Number(ft.brightnessOffset) || 0)
-    && !(Number(ft.contrastOffset) || 0) && !ft.skipLogoRemoval && !ft.skipAutoPreserve && !(ft.regions?.length));
+  return !ft || ((ft.invertMode ?? "auto") === "auto" && !(Number(ft.brightnessOffset) || 0) && !(Number(ft.contrastOffset) || 0)
+    && !ft.deepenInk && !ft.skipLogoRemoval && !ft.skipAutoPreserve && !(ft.regions?.length));
 }
 
 export function resolveMode(filters, ft) {
@@ -884,11 +947,35 @@ export function resolveMode(filters, ft) {
 function act(px, i, action, orig) {
   if (action === "preserve") { if (orig) { px[i] = orig[i]; px[i + 1] = orig[i + 1]; px[i + 2] = orig[i + 2]; } }
   else if (action === "erase") px[i] = px[i + 1] = px[i + 2] = 255;
-  else if (action === "invert") { px[i] = 255 - px[i]; px[i + 1] = 255 - px[i + 1]; px[i + 2] = 255 - px[i + 2]; }
+  else if (action === "invert") {
+    // the original flipped (so a dark snippet on a white page turns white with dark text), and a near-white result goes to paper white
+    const s = orig || px, r = 255 - s[i], g = 255 - s[i + 1], b = 255 - s[i + 2];
+    if (r >= 205 && g >= 205 && b >= 205) px[i] = px[i + 1] = px[i + 2] = 255;
+    else { px[i] = r; px[i + 1] = g; px[i + 2] = b; }
+  }
   else if (action === "boost") { px[i] = BOOST[px[i]]; px[i + 1] = BOOST[px[i + 1]]; px[i + 2] = BOOST[px[i + 2]]; }
 }
 
-function drawPolygon(px, w, h, reg, orig) {
+/** Call fn(i) for the RGBA offset i of every pixel inside a region (box, oval or polygon, in percent of the page). */
+function eachRegionPixel(w, h, reg, fn) {
+  if (!(reg.shape === "polygon" && reg.points?.length >= 3)) {
+    const { x, y, rw, rh, x0, y0, x1, y1 } = boxOf(reg, w, h);
+    const round = reg.shape === "circle" || reg.shape === "ellipse";
+    for (let yy = y0; yy < y1; yy++) {
+      for (let xx = x0; xx < x1; xx++) {
+        if (round) {
+          const nx = (xx - (x + rw / 2)) / (rw / 2), ny = (yy - (y + rh / 2)) / (rh / 2);
+          if (nx * nx + ny * ny > 1) continue;
+        }
+        fn((yy * w + xx) * 4);
+      }
+    }
+    return;
+  }
+  eachPolygonPixel(w, h, reg, fn);
+}
+
+function eachPolygonPixel(w, h, reg, fn) {
   const pts = reg.points;
   const xs = pts.map((p) => (p.x / 100) * w), ys = pts.map((p) => (p.y / 100) * h);
   const lo = Math.max(0, Math.floor(Math.min(h, ...ys))), hi = Math.min(h, Math.ceil(Math.max(0, ...ys)));
@@ -903,7 +990,7 @@ function drawPolygon(px, w, h, reg, orig) {
     cross.sort((a, b) => a - b);
     for (let k = 0; k + 1 < cross.length; k += 2) {
       const a = Math.max(0, Math.ceil(cross[k] - 0.5)), b = Math.min(w, Math.ceil(cross[k + 1] - 0.5));
-      for (let x = a; x < b; x++) act(px, (row * w + x) * 4, reg.action, orig);
+      for (let x = a; x < b; x++) fn((row * w + x) * 4);
     }
   }
 }
@@ -946,22 +1033,51 @@ function restoreRegion(px, w, h, reg, orig) {
 }
 
 function drawRegion(px, w, h, reg, orig) {
-  if (reg.shape === "polygon" && reg.points?.length >= 3) { drawPolygon(px, w, h, reg, orig); return; }
-  if (reg.action === "preserve") { if (orig) restoreRegion(px, w, h, reg, orig); return; }
-  const { x, y, rw, rh, x0, y0, x1, y1 } = boxOf(reg, w, h);
-  const round = reg.shape === "circle" || reg.shape === "ellipse";
-  for (let yy = y0; yy < y1; yy++) {
-    for (let xx = x0; xx < x1; xx++) {
-      if (round) {
-        const nx = (xx - (x + rw / 2)) / (rw / 2), ny = (yy - (y + rh / 2)) / (rh / 2);
-        if (nx * nx + ny * ny > 1) continue;
-      }
-      act(px, (yy * w + xx) * 4, reg.action, orig);
-    }
-  }
+  if (reg.action === "preserve" && reg.shape !== "polygon") { if (orig) restoreRegion(px, w, h, reg, orig); return; }
+  if (reg.action === "invert") { invertRegion(px, w, h, reg, orig); return; }
+  eachRegionPixel(w, h, reg, (i) => act(px, i, reg.action, orig));
 }
 
-/** Per-page brightness/contrast (each ±40) and painted regions. */
+/**
+ * Invert zone. A zone drawn loosely around a pasted dark snippet would also flip the white paper around
+ * it to black, so when the zone holds a solid dark block (the rows and columns that are mostly dark,
+ * at least half dark inside), only that block is flipped. A zone with no such block is flipped whole.
+ */
+function invertRegion(px, w, h, reg, orig) {
+  const src = orig || px;
+  const isDark = (i) => src[i] * 77 + src[i + 1] * 150 + src[i + 2] * 29 < 96 * 256;
+  const rows = new Uint32Array(h), cols = new Uint32Array(w);
+  eachRegionPixel(w, h, reg, (i) => { if (isDark(i)) { const p = i >> 2, x = p % w; rows[(p - x) / w]++; cols[x]++; } });
+  // the longest run of lines holding at least 60% of the darkest line's dark pixels, around that line
+  const run = (counts) => {
+    let peak = 0;
+    for (let k = 1; k < counts.length; k++) if (counts[k] > counts[peak]) peak = k;
+    if (!counts[peak]) return null;
+    const min = counts[peak] * 0.6;
+    let lo = peak, hi = peak;
+    while (lo > 0 && counts[lo - 1] >= min) lo--;
+    while (hi < counts.length - 1 && counts[hi + 1] >= min) hi++;
+    return [lo, hi];
+  };
+  const ry = run(rows), rx = run(cols);
+  let block = null;
+  if (ry && rx) {
+    let dark = 0, all = 0;
+    for (let y = ry[0]; y <= ry[1]; y++) for (let x = rx[0]; x <= rx[1]; x++) { all++; if (isDark((y * w + x) * 4)) dark++; }
+    if (dark / all > 0.5 && all > 64) block = { x0: rx[0], x1: rx[1], y0: ry[0], y1: ry[1] };
+  }
+  const R = 2; // the block's soft (anti-aliased) edge, between dark and paper: paper white, not a grey outline
+  eachRegionPixel(w, h, reg, (i) => {
+    if (block) {
+      const p = i >> 2, x = p % w, y = (p - x) / w;
+      if (x < block.x0 - R || x > block.x1 + R || y < block.y0 - R || y > block.y1 + R) return;
+      if (x < block.x0 || x > block.x1 || y < block.y0 || y > block.y1) { if (isDark(i)) act(px, i, "invert", orig); else px[i] = px[i + 1] = px[i + 2] = 255; return; }
+    }
+    act(px, i, "invert", orig);
+  });
+}
+
+/** Per-page brightness/contrast (each ±40) and the page's zones (painted regions). */
 export function pageTouchUp(px, w, h, orig, ft) {
   if (isNoop(ft)) return;
   const bright = jround(Math.min(40, Math.max(-40, Number(ft.brightnessOffset) || 0)));
@@ -987,15 +1103,19 @@ export function processPage(px, w, h, msg) {
   const ft = msg.finalTouch;
   const ink = msg.inkWeight;
   const windowSize = msg.windowSize || (ink === "fine" || ink === "bold" ? INK_WINDOW[ink] : 34);
-  const orig = ft && ft.invertMode !== "keep-original" && ft.regions?.some((r) => r.action === "preserve") ? px.slice() : null;
+  // Protect zones put back the original pixels and Invert zones flip them, so both need a copy of the page as rendered
+  const orig = ft?.regions?.some((r) => r.action === "preserve" || r.action === "invert") ? px.slice() : null;
   const mode = resolveMode(msg.filters || [], ft);
   // "auto" Smart Invert only flips dark pages; an already-light page keeps its background
   // (blank pages still go through applyFilters, which turns them pure white).
   let filters = mode.filters;
-  if (mode.auto && !msg.invertAll && filters.includes("invert") && !isBlank(px, w, h) && isLightPage(px, w, h)) filters = filters.filter((f) => f !== "invert");
+  const blank = isBlank(px, w, h), light = blank || isLightPage(px, w, h);
+  if (mode.auto && !msg.invertAll && filters.includes("invert") && !blank && light) filters = filters.filter((f) => f !== "invert");
+  // Deepen faint ink runs first, so the style filters (which clear faint marks as background) see the stronger marks
+  if (ft?.deepenInk && !blank) deepenInk(px, w, h, !light);
   // adaptive Black & White only inks marks darker than their surroundings, which would blank a dark page
   // that is not being inverted (light text on a dark background), so such pages use one global threshold
-  const keepDark = filters.includes("threshold") && !filters.includes("invert") && !isBlank(px, w, h) && !isLightPage(px, w, h);
+  const keepDark = filters.includes("threshold") && !filters.includes("invert") && !blank && !light;
   if (!mode.skipAll && filters.length) applyFilters(px, w, h, filters, !!msg.preserveImages && !mode.skipAuto, keepDark ? 0 : windowSize, { imageBoxes: msg.imageBoxes });
   pageTouchUp(px, w, h, orig, ft);
   if (!mode.skipLogo) for (const sel of msg.logoSelections || []) whiteoutBox(px, w, h, sel);
