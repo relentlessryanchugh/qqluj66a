@@ -121,6 +121,80 @@ export function simplifyPath(points, tol = 0.004, max = 48) {
 }
 
 /**
+ * The flat-coloured card a figure sits on, inside part `id` within box `p`, if there is one around the
+ * click (cx, cy): the most common colour among cells that differ from the background everywhere, grown
+ * over neighbouring cells of that colour; it counts when it spans a third of the box. Null otherwise.
+ */
+function cardIn(label, gw, gh, c, w, h, p, id, hitsIn, sumR, sumG, sumB, cx, cy) {
+  const n = (x, y) => Math.min(c, w - x * c) * Math.min(c, h - y * c);
+  const key = new Int32Array(gw * gh).fill(-1), count = new Map();
+  for (let y = p.y0; y <= p.y1; y++) for (let x = p.x0; x <= p.x1; x++) {
+    const j = y * gw + x, m = n(x, y);
+    if (label[j] !== id || hitsIn[j] < m) continue;
+    const k = ((sumR[j] / m) >> 4) << 8 | ((sumG[j] / m) >> 4) << 4 | ((sumB[j] / m) >> 4);
+    key[j] = k; count.set(k, (count.get(k) || 0) + 1);
+  }
+  let mode = -1, best = 0;
+  for (const [k, v] of count) if (v > best) { best = v; mode = k; }
+  const boxCells = (p.x1 - p.x0 + 1) * (p.y1 - p.y0 + 1);
+  if (best < 0.3 * boxCells) return null;
+  // the card's colour, then every cell of that colour (within a step either way) joined to the biggest run of it
+  const same = (j) => {
+    const m = n(j % gw, (j / gw) | 0);
+    return key[j] >= 0 && Math.abs((sumR[j] / m >> 4) - (mode >> 8)) <= 1 && Math.abs((sumG[j] / m >> 4) - ((mode >> 4) & 15)) <= 1 && Math.abs((sumB[j] / m >> 4) - (mode & 15)) <= 1;
+  };
+  const seen = new Uint8Array(gw * gh), queue = new Int32Array(boxCells);
+  const pieces = [];
+  for (let y = p.y0; y <= p.y1; y++) for (let x = p.x0; x <= p.x1; x++) {
+    const s0 = y * gw + x;
+    if (seen[s0] || !same(s0)) continue;
+    const b = { x0: x, y0: y, x1: x, y1: y };
+    let head = 0, tail = 0;
+    queue[tail++] = s0; seen[s0] = 1;
+    while (head < tail) {
+      const v = queue[head++], vx = v % gw, vy = (v / gw) | 0;
+      if (vx < b.x0) b.x0 = vx; if (vx > b.x1) b.x1 = vx; if (vy < b.y0) b.y0 = vy; if (vy > b.y1) b.y1 = vy;
+      for (const u of [vx > p.x0 ? v - 1 : -1, vx < p.x1 ? v + 1 : -1, vy > p.y0 ? v - gw : -1, vy < p.y1 ? v + gw : -1]) {
+        if (u >= 0 && !seen[u] && same(u)) { seen[u] = 1; queue[tail++] = u; }
+      }
+    }
+    pieces.push({ ...b, cells: tail });
+  }
+  // arrows running across the card cut it into pieces: every sizeable piece counts
+  const largest = Math.max(0, ...pieces.map((q) => q.cells));
+  let card = null, cells = 0;
+  for (const q of pieces) {
+    if (q.cells < 0.15 * largest) continue;
+    cells += q.cells;
+    card = card ? { x0: Math.min(card.x0, q.x0), y0: Math.min(card.y0, q.y0), x1: Math.max(card.x1, q.x1), y1: Math.max(card.y1, q.y1) } : { x0: q.x0, y0: q.y0, x1: q.x1, y1: q.y1 };
+  }
+  if (!card) return null;
+  const area = (card.x1 - card.x0 + 1) * (card.y1 - card.y0 + 1);
+  // a card: big within the part, mostly its own flat colour, and under the click
+  if (area < 0.3 * boxCells || cells < 0.4 * area || cx < card.x0 || cx > card.x1 || cy < card.y0 || cy > card.y1) return null;
+  return card;
+}
+
+/** The bounds of one labelled part without a long thin strip stuck to one end of it (see `run`), in cells. */
+function trimPart(label, gw, p, id, cx, cy) {
+  const W = p.x1 - p.x0 + 1, H = p.y1 - p.y0 + 1, col = new Uint32Array(W), row = new Uint32Array(H);
+  for (let y = p.y0; y <= p.y1; y++) for (let x = p.x0; x <= p.x1; x++) if (label[y * gw + x] === id) { col[x - p.x0]++; row[y - p.y0]++; }
+  // a third of a well-filled line (the 80th percentile, so one full axis line does not set the bar). Only a
+  // long thin stretch at either end is cut (over 30 % of the part: a title along the panel's top edge),
+  // never the middle and never the end the click is in, so a graph keeps the bare top of its axis.
+  const run = (a, at) => {
+    const sorted = Float64Array.from(a).sort(), t = sorted[Math.floor(sorted.length * 0.8)] * 0.35;
+    let lo = 0, hi = a.length - 1;
+    while (lo < a.length && a[lo] < t) lo++;
+    while (hi >= 0 && a[hi] < t) hi--;
+    if (lo > hi) return [0, a.length - 1];
+    return [lo > 0.3 * a.length && at >= lo ? lo : 0, a.length - 1 - hi > 0.3 * a.length && at <= hi ? hi : a.length - 1];
+  };
+  const [cx0, cx1] = run(col, cx - p.x0), [cy0, cy1] = run(row, cy - p.y0);
+  return { x0: p.x0 + cx0, x1: p.x0 + cx1, y0: p.y0 + cy0, y1: p.y0 + cy1 };
+}
+
+/**
  * Click to protect: the bounds of the picture or diagram under a click, as fractions of the page, or null.
  * img: the page as rendered (ImageData-like { data, width, height }); (fx, fy): the click in fractions;
  * imageBoxes: where the page paints images, in pixels of img (from pdf.js), tried first.
@@ -144,25 +218,45 @@ export function findObjectBox(img, fx, fy, imageBoxes = []) {
     return { ...asFrac(b.x0, b.y0, b.x1, b.y1, 1), source: "image" };
   }
 
-  // background: the median colour of the page border
-  const rs = [], gs = [], bs = [];
-  const sample = (x, y) => { const i = (y * w + x) * 4; rs.push(data[i]); gs.push(data[i + 1]); bs.push(data[i + 2]); };
-  const step = Math.max(1, Math.round((w + h) / 400));
-  for (let x = 0; x < w; x += step) { sample(x, 0); sample(x, h - 1); }
-  for (let y = 0; y < h; y += step) { sample(0, y); sample(w - 1, y); }
+  // background: one colour per page corner, each the median of the border near it (half of the top or
+  // bottom edge and half of a side), blended across the page, so a gradient or vignette slide reads as
+  // background and a logo in one corner is outvoted by the rest of that corner's border
+  const step = Math.max(1, Math.round((w + h) / 400)), inset = Math.min(3, w >> 3, h >> 3);
   const med = (a) => a.sort((p, q) => p - q)[a.length >> 1];
-  const br = med(rs), bgc = med(gs), bb = med(bs);
+  const corner = (cx, cy) => {
+    const r = [], g = [], b = [];
+    const sample = (x, y) => { const i = (y * w + x) * 4; r.push(data[i]); g.push(data[i + 1]); b.push(data[i + 2]); };
+    const ey = cy ? h - 1 - inset : inset, ex = cx ? w - 1 - inset : inset;
+    for (let x = cx ? w >> 1 : 0; x < (cx ? w : w >> 1); x += step) sample(x, ey);
+    for (let y = cy ? h >> 1 : 0; y < (cy ? h : h >> 1); y += step) sample(ex, y);
+    return [med(r), med(g), med(b)];
+  };
+  const K = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
 
-  // coarse grid of cells that hold anything other than background
+  // coarse grid of cells that hold marks: a cell counts once a few of its pixels differ from the background
+  // (one stray pixel of scan noise or JPEG ringing does not), so grain does not join everything up
   const c = Math.max(2, Math.round(w / 400));
   const gw = Math.ceil(w / c), gh = Math.ceil(h / c);
-  const ink = new Uint8Array(gw * gh);
+  const hitsIn = new Uint16Array(gw * gh), need = Math.max(2, Math.round(c * c * 0.12));
+  const sumR = new Float32Array(gw * gh), sumG = new Float32Array(gw * gh), sumB = new Float32Array(gw * gh);
+  const bgRow = new Float32Array(w * 3);
   for (let y = 0; y < h; y++) {
-    const row = (y / c | 0) * gw;
+    const row = (y / c | 0) * gw, ty = h > 1 ? y / (h - 1) : 0;
+    if (y % c === 0) {
+      for (let x = 0; x < w; x++) {
+        const tx = w > 1 ? x / (w - 1) : 0;
+        for (let k = 0; k < 3; k++) bgRow[x * 3 + k] = (K[0][k] * (1 - tx) + K[1][k] * tx) * (1 - ty) + (K[2][k] * (1 - tx) + K[3][k] * tx) * ty;
+      }
+    }
     for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
-      if (Math.max(Math.abs(data[i] - br), Math.abs(data[i + 1] - bgc), Math.abs(data[i + 2] - bb)) > 40) ink[row + (x / c | 0)] = 1;
+      const q = x * 3;
+      const cell = row + (x / c | 0);
+      sumR[cell] += data[i]; sumG[cell] += data[i + 1]; sumB[cell] += data[i + 2];
+      if (Math.max(Math.abs(data[i] - bgRow[q]), Math.abs(data[i + 1] - bgRow[q + 1]), Math.abs(data[i + 2] - bgRow[q + 2])) > 40) hitsIn[cell]++;
     }
   }
+  const ink = new Uint8Array(gw * gh);
+  for (let j = 0; j < ink.length; j++) ink[j] = hitsIn[j] >= need ? 1 : 0;
   // grow by R cells (separable square dilation) so lines, labels and arrows of one figure connect
   const R = Math.max(1, Math.round(gw / 110));
   const tmp = new Uint8Array(gw * gh), grown = new Uint8Array(gw * gh);
@@ -215,15 +309,32 @@ export function findObjectBox(img, fx, fy, imageBoxes = []) {
   if (start < 0 || size(parts[start]) > big) return null;
   // the part under the click, then whatever frames it (an outline around a figure) or touches it
   // within a small gap (labels, a caption), until nothing more joins; a part as big as the page never joins
-  const box = { ...parts[start] }, gap = R * 2;
+  // A big part can be a figure with something thin stuck to it: a title touching its panel, an arrow
+  // running in from the text. Keep the columns and rows the part fills well (around the click), so the
+  // box is the figure's and not the title's.
+  let seed = parts[start];
+  if (size(seed) > 0.25 * gw * gh) seed = trimPart(label, gw, seed, start, sx0, sy0);
+  // a figure drawn on its own card (a white panel on a dark slide): the card's edges are the figure's
+  const card = cardIn(label, gw, gh, c, w, h, seed, start, hitsIn, sumR, sumG, sumB, sx0, sy0);
+  if (card) seed = card;
+  // A part outside the box joins only while the box stays near the clicked part's own size (labels, a
+  // caption, axis titles), so a diagram set beside bullet points does not pull in the text and the title.
+  const box = { ...seed }, gap = R * 2;
+  const sw = seed.x1 - seed.x0 + 1, sh = seed.y1 - seed.y0 + 1;
+  const lim = { x0: seed.x0 - 0.3 * sw - gap, x1: seed.x1 + 0.3 * sw + gap, y0: seed.y0 - 0.3 * sh - gap, y1: seed.y1 + 0.3 * sh + gap };
   const used = new Uint8Array(parts.length);
   used[start] = 1;
   for (let grew = true; grew;) {
     grew = false;
     parts.forEach((p, i) => {
-      if (used[i] || (p.x1 - p.x0 + 1) * (p.y1 - p.y0 + 1) > big) return;
+      if (used[i] || size(p) > big) return;
       const near = p.x0 <= box.x1 + gap && p.x1 >= box.x0 - gap && p.y0 <= box.y1 + gap && p.y1 >= box.y0 - gap;
       if (!near) return;
+      const ox = Math.min(p.x1, box.x1) - Math.max(p.x0, box.x0) + 1, oy = Math.min(p.y1, box.y1) - Math.max(p.y0, box.y0) + 1;
+      const inside = ox > 0 && oy > 0 && ox * oy >= 0.5 * size(p);
+      const frames = p.x0 <= box.x0 && p.x1 >= box.x1 && p.y0 <= box.y0 && p.y1 >= box.y1;
+      const close = p.x0 >= lim.x0 && p.x1 <= lim.x1 && p.y0 >= lim.y0 && p.y1 <= lim.y1;
+      if (!inside && !frames && !close) return;
       used[i] = 1; grew = true;
       box.x0 = Math.min(box.x0, p.x0); box.y0 = Math.min(box.y0, p.y0); box.x1 = Math.max(box.x1, p.x1); box.y1 = Math.max(box.y1, p.y1);
     });

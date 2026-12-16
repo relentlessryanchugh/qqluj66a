@@ -1,8 +1,8 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=c6b2e3804f";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=c6b2e3804f";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=c6b2e3804f";
-import { INK_WINDOW } from "./filters.js?v=c6b2e3804f";
-import { DEFAULT_PRESET, NOTE_FILLS, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slotDecor } from "./layout.js?v=c6b2e3804f";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=d3a8542ad5";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=d3a8542ad5";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=d3a8542ad5";
+import { INK_WINDOW } from "./filters.js?v=d3a8542ad5";
+import { DEFAULT_PRESET, NOTE_FILLS, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slotDecor } from "./layout.js?v=d3a8542ad5";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 /** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */

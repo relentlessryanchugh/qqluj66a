@@ -1,8 +1,8 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { placeMasks } from "./track.js?v=c6b2e3804f";
-import { maskRegion, shiftMask } from "./zones.js?v=c6b2e3804f";
+import { placeMasks } from "./track.js?v=d3a8542ad5";
+import { maskRegion, shiftMask } from "./zones.js?v=d3a8542ad5";
 
 export const INK_WINDOW = { fine: 22, standard: 34, bold: 48 };
 
