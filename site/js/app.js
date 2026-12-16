@@ -1,7 +1,8 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=8be3af7ad1";
-import { boundsOf, cleanZone, findObjectBox, moveZone, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=8be3af7ad1";
-import { INK_WINDOW } from "./filters.js?v=8be3af7ad1";
-import { DEFAULT_PRESET, NOTE_FILLS, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slotDecor } from "./layout.js?v=8be3af7ad1";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=c6b2e3804f";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=c6b2e3804f";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=c6b2e3804f";
+import { INK_WINDOW } from "./filters.js?v=c6b2e3804f";
+import { DEFAULT_PRESET, NOTE_FILLS, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slotDecor } from "./layout.js?v=c6b2e3804f";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 /** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */
@@ -38,9 +39,9 @@ const CURRENCIES = ["₹", "$", "€", "£", "Rs"];
 
 const state = {
   sources: [], pages: [], current: 0, nextId: 1,
-  settings: loadSettings(), logo: null, pageEdits: {}, compare: false, logoMode: false,
-  // page zones (Protect, Invert, White-out): see zones.js. zoom: 1 = the page fits the stage
-  zones: [], zoom: 1,
+  settings: loadSettings(), pageEdits: {}, compare: false, logoMode: false,
+  // page zones (Protect, Invert, White-out) and logo masks: see zones.js. zoom: 1 = the page fits the stage
+  zones: [], masks: [], zoom: 1,
 };
 let pool = null;
 let exportAbort = null;
@@ -208,6 +209,7 @@ function removeSource(id) {
   }
   const gone = new Set(state.pages.filter((p) => p.source === src).map((p) => p.key));
   state.zones = state.zones.filter((z) => !gone.has(z.page));
+  state.masks = state.masks.map((m) => (gone.has(m.ref) ? { ...m, ref: null } : m)); // a mask whose page went stays in its spot
   state.pages = state.pages.filter((p) => p.source !== src);
   if (src.doc) src.doc.loadingTask.destroy().catch((err) => console.error(`Closing ${src.name} failed`, err));
   if (!state.pages.length) { location.reload(); return; }
@@ -303,7 +305,11 @@ function renderThumbs() {
     box.title = "Include this page";
     box.setAttribute("aria-label", `Include page ${i + 1}`);
     box.onclick = (ev) => { ev.stopPropagation(); p.include = box.checked; li.classList.toggle("off", !p.include); updateCount(); drawSheetPreview(); };
-    li.append(canvas, num, box);
+    const masks = svgEl("svg", { class: "thumb-masks", viewBox: "0 0 1 1", preserveAspectRatio: "none", "aria-hidden": "true" });
+    const miss = document.createElement("span");
+    miss.className = "miss-tag";
+    miss.textContent = "Mask missed";
+    li.append(canvas, masks, num, box, miss);
     li.onclick = () => selectPage(state.pages.indexOf(p));
     li.ondragstart = (ev) => { dragKey = p.key; li.classList.add("dragging"); ev.dataTransfer.effectAllowed = "move"; };
     li.ondragend = () => { dragKey = null; li.classList.remove("dragging"); clearDropMarks(); };
@@ -314,6 +320,7 @@ function renderThumbs() {
   });
   ol.replaceChildren(...items);
   markEditedThumbs();
+  drawAllThumbMasks();
   updateCount();
 }
 
@@ -375,7 +382,7 @@ function filterMessage(page, filters, renderWidth, imageBoxes = null) {
     preserveImages: s.preserve,
     inkWeight: s.ink,
     windowSize: Math.max(6, Math.round((ink * renderWidth) / exportWidth)),
-    logoSelections: state.logo ? [state.logo] : [],
+    masks: masksFor(page),
     finalTouch: touchFor(page, withInvert(filters)),
   };
 }
@@ -388,7 +395,7 @@ function touchFor(page, filters) {
 }
 
 function needsWork(msg) {
-  return msg.filters.length || msg.logoSelections.length || msg.finalTouch;
+  return msg.filters.length || msg.masks.length || msg.finalTouch;
 }
 
 const baseCache = { key: null, width: 0, img: null, boxes: null };
@@ -423,6 +430,7 @@ async function updatePreview() {
     const msg = filterMessage(page, state.settings.filters, base.width, baseCache.key === page.key ? baseCache.boxes : null);
     const img = needsWork(msg) ? await pool.run(base, msg, { signal: ctl.signal, urgent: true }) : base;
     if (ctl.signal.aborted) return;
+    if (img.maskShifts && storeShifts(page.key, msg.masks, img.maskShifts)) { positionLogoBox(); drawThumbMasks(page); syncLogoBar(); }
     $("#preview").dataset.filterMs = String(Math.round(performance.now() - t0)); // wait + filter, as the user sees it
     $("#preview").dataset.workMs = String(Math.round(img.filterMs ?? 0)); // the filter alone
     Object.assign(shownCache, { key: page.key, width, img });
@@ -463,6 +471,7 @@ function selectPage(i) {
   editor.selected = null;
   editor.hint = "";
   syncEditor();
+  syncLogoBar();
   positionLogoBox();
   schedulePreview();
   refreshPresetThumbs();
@@ -592,9 +601,9 @@ function bindControls() {
   window.addEventListener("resize", () => { fitPreview(); clearTimeout(resizeTimer); resizeTimer = setTimeout(schedulePreview, 200); });
 }
 
-// ------------------------------------------------------------------ undo / redo (page edits, zones, logo box)
+// ------------------------------------------------------------------ undo / redo (page edits, zones, logo masks)
 const history = { past: [], future: [] };
-const snap = () => JSON.stringify({ pageEdits: state.pageEdits, zones: state.zones, logo: state.logo });
+const snap = () => JSON.stringify({ pageEdits: state.pageEdits, zones: state.zones, masks: state.masks });
 /** Remember the state before a change, so Undo can bring it back. */
 function checkpoint() {
   history.past.push(snap());
@@ -608,8 +617,8 @@ function travel(from, to) {
   const s = JSON.parse(from.pop());
   state.pageEdits = s.pageEdits || {};
   state.zones = (s.zones || []).map(cleanZone).filter(Boolean);
-  state.logo = s.logo || null;
-  if (!state.zones.some((z) => z.id === editor.selected)) editor.selected = null;
+  state.masks = (s.masks || []).map(cleanMask).filter(Boolean);
+  if (![...state.zones, ...state.masks].some((z) => z.id === editor.selected)) editor.selected = null;
   syncUndo();
   editsChanged();
 }
@@ -623,7 +632,7 @@ function syncUndo() {
 // ------------------------------------------------------------------ page editor (Final Touch)
 const TONES = ["auto", "skip-invert", "force-invert", "keep-original"];
 const ZONE_TOOLS = ["select", "auto", "protect", "invert", "whiteout"];
-const ZONE_NAME = { protect: "Protect", invert: "Invert", whiteout: "White-out" };
+const ZONE_NAME = { protect: "Protect", invert: "Invert", whiteout: "White-out", logo: "Mask" };
 const ZONE_HINTS = {
   select: "Click a zone to select it. Drag it to move, drag a handle to resize, or use the arrow keys.",
   auto: "Click a photo or diagram to protect it.",
@@ -649,8 +658,11 @@ let presetThumbTimer = 0;
 /** Something a page shows changed: redraw the overlay, controls, thumbnail badges and preview. */
 function editsChanged() {
   syncEditor();
+  syncLogoBar();
   positionLogoBox();
   markEditedThumbs();
+  drawAllThumbMasks();
+  scheduleTracking();
   schedulePreview();
   clearTimeout(presetThumbTimer);
   presetThumbTimer = setTimeout(refreshPresetThumbs, 300);
@@ -687,6 +699,7 @@ function syncEditor() {
   $("#zone-all-wrap").hidden = editor.tool !== "protect" && editor.tool !== "auto";
   $("#zone-hint").textContent = editor.hint || ZONE_HINTS[editor.tool];
   $("#canvas-wrap").classList.toggle("drawing", state.logoMode || (editor.open && editor.tool !== "select"));
+  if (state.logoMode) return; // the zone controls below are hidden
   // this page's zones as a list, so they can be reached and changed from the keyboard too
   const zones = zonesOn(state.zones, page.key);
   const count = {};
@@ -708,11 +721,25 @@ function syncEditor() {
   $("#pe-reset").disabled = !edited;
 }
 
+/** Select a zone (editor open) or a logo mask (Remove logo open), or nothing. */
 function selectZone(id) {
   editor.selected = id;
   syncEditor();
+  syncLogoBar();
   positionLogoBox();
-  if (id) $(`#zone-list [data-zone="${id}"]`)?.focus({ preventScroll: true });
+  if (id) $(`${state.logoMode ? "#mask-list" : "#zone-list"} [data-zone="${id}"]`)?.focus({ preventScroll: true });
+}
+
+// zones (editor) and logo masks (Remove logo) share the overlay, the pointer and the keys
+const layerOn = () => editor.open || state.logoMode;
+/** What the overlay shows on a page: its zones, or every logo mask where it lands on that page. */
+const shownItems = (key) => (state.logoMode ? state.masks.map((m) => shownMask(m, key)) : zonesOn(state.zones, key));
+const itemById = (id) => (curPage() ? shownItems(curPage().key).find((z) => z.id === id) : null);
+/** Put back a changed zone or mask. A mask moved or reshaped here is now anchored on this page. */
+function putItem(z) {
+  if (!state.logoMode) { setZone(z); return; }
+  const m = cleanMask({ ...z, ref: curPage().key });
+  if (m) state.masks = state.masks.map((x) => (x.id === m.id ? m : x));
 }
 
 function setZone(z) {
@@ -733,6 +760,7 @@ function deleteZone(id = editor.selected) {
   if (!id) return;
   checkpoint();
   state.zones = state.zones.filter((z) => z.id !== id);
+  state.masks = state.masks.filter((z) => z.id !== id);
   editor.selected = null;
   editsChanged();
 }
@@ -746,11 +774,11 @@ function duplicateZone() {
 
 let nudgeAt = 0;
 function nudgeZone(dx, dy) {
-  const z = state.zones.find((x) => x.id === editor.selected);
+  const z = itemById(editor.selected);
   if (!z) return;
   if (performance.now() - nudgeAt > 700) checkpoint(); // a run of key presses is one Undo step
   nudgeAt = performance.now();
-  setZone(moveZone(z, dx, dy));
+  putItem(moveZone(z, dx, dy));
   editsChanged();
 }
 
@@ -778,7 +806,7 @@ function protectAt(fx, fy) {
   addZone({ id: newZoneId(), kind: "protect", shape: "rectangle", x: box.x, y: box.y, width: box.width, height: box.height, page: $("#zone-all").checked ? null : page.key });
 }
 
-// ------------------------------------------------------------------ overlay: logo box and zones
+// ------------------------------------------------------------------ overlay: zones and logo masks
 /** A box given as fractions of the page, placed over the preview canvas (CSS pixels inside the wrap). */
 function boxStyle(f) {
   const c = $("#preview").getBoundingClientRect();
@@ -793,7 +821,11 @@ function boxStyle(f) {
 }
 
 function zoneShape(z) {
-  const attrs = { class: `zone zone-${z.kind}${z.id === editor.selected ? " sel" : ""}`, "data-zone": z.id, "vector-effect": "non-scaling-stroke" };
+  return shapeEl(z, { class: `zone zone-${z.kind}${z.id === editor.selected ? " sel" : ""}`, "data-zone": z.id, "vector-effect": "non-scaling-stroke" });
+}
+
+/** A zone or mask as an SVG shape in a 0–1 viewBox. */
+function shapeEl(z, attrs) {
   if (z.shape === "polygon") return svgEl("polygon", { ...attrs, points: z.points.map((p) => `${p.x},${p.y}`).join(" ") });
   if (z.shape === "ellipse") return svgEl("ellipse", { ...attrs, cx: z.x + z.width / 2, cy: z.y + z.height / 2, rx: z.width / 2, ry: z.height / 2 });
   return svgEl("rect", { ...attrs, x: z.x, y: z.y, width: z.width, height: z.height });
@@ -809,22 +841,14 @@ function handle(name, x, y, label) {
   return h;
 }
 
-/** Draw the logo box (while Remove logo is open) and this page's zones (while the editor is open). */
+/** Draw this page's zones (while the editor is open) or the logo masks where they land on it (while Remove logo is open). */
 function positionLogoBox() {
-  const box = $("#logo-box");
-  const L = state.logo;
-  if (!state.logoMode || !L || state.compare) box.hidden = true;
-  else {
-    box.hidden = false;
-    box.classList.toggle("ellipse", L.shape !== "rectangle");
-    Object.assign(box.style, boxStyle({ x: L.x / 100, y: L.y / 100, width: L.width / 100, height: L.height / 100 }));
-  }
   const layer = $("#zone-layer");
   const page = curPage();
-  layer.hidden = !editor.open || !page || state.compare || !$("#preview").width;
+  layer.hidden = !layerOn() || !page || state.compare || !$("#preview").width;
   if (layer.hidden) { layer.replaceChildren(); return; }
   Object.assign(layer.style, boxStyle({ x: 0, y: 0, width: 1, height: 1 }));
-  const zones = [...zonesOn(state.zones, page.key), ...(editor.draft ? [editor.draft] : [])];
+  const zones = [...shownItems(page.key), ...(editor.draft ? [editor.draft] : [])];
   const svg = svgEl("svg", { class: "zone-svg", viewBox: "0 0 1 1", preserveAspectRatio: "none", "aria-hidden": "true" });
   svg.append(...zones.map(zoneShape));
   const nodes = [svg];
@@ -833,7 +857,9 @@ function positionLogoBox() {
     count[z.kind] = (count[z.kind] || 0) + 1;
     const tag = document.createElement("span");
     tag.className = `area-badge zone-tag zone-${z.kind}`;
-    tag.textContent = z === editor.draft ? ZONE_NAME[z.kind] : `${ZONE_NAME[z.kind]} ${count[z.kind]}${z.page ? "" : " · all pages"}`;
+    tag.textContent = z === editor.draft ? ZONE_NAME[z.kind]
+      : z.kind === "logo" ? `Mask ${count.logo}${missedOn(page.key, z.id) ? " · not found here" : ""}`
+      : `${ZONE_NAME[z.kind]} ${count[z.kind]}${z.page ? "" : " · all pages"}`;
     tag.style.left = `${z.x * 100}%`;
     tag.style.top = `${z.y * 100}%`;
     nodes.push(tag);
@@ -853,8 +879,14 @@ function markEditedThumbs() {
     const p = state.pages.find((x) => x.key === li.dataset.key);
     const edited = !!p && (!!pageEdit(p) || state.zones.some((z) => z.page === p.key));
     li.classList.toggle("edited", edited);
-    li.querySelector(".num")?.setAttribute("aria-label", `Page ${li.querySelector(".num").textContent}${edited ? ", edited" : ""}`);
+    labelThumb(li);
   }
+}
+
+/** A thumbnail's page number, read out with what is special about the page. */
+function labelThumb(li) {
+  const num = li.querySelector(".num");
+  num?.setAttribute("aria-label", `Page ${num.textContent}${li.classList.contains("edited") ? ", edited" : ""}${li.classList.contains("mask-miss") ? ", a logo mask was not found" : ""}`);
 }
 
 // ------------------------------------------------------------------ pointer: draw, select, move, resize, pan
@@ -872,27 +904,30 @@ const zoomed = () => { const w = $("#canvas-wrap"); return w.scrollWidth > w.cli
 function bindStagePointer() {
   const wrap = $("#canvas-wrap");
   wrap.addEventListener("pointerdown", (ev) => {
-    if (state.logoMode || !curPage() || (ev.pointerType === "mouse" && ev.button !== 0 && ev.button !== 1)) return;
+    if (!curPage() || (ev.pointerType === "mouse" && ev.button !== 0 && ev.button !== 1)) return;
     const f = framePoint(ev);
     const onHandle = ev.target.closest?.("[data-handle]");
     const onZone = ev.target.closest?.("[data-zone]");
     let drag = null;
-    if (ev.button === 1 || (!editor.open && zoomed())) drag = { kind: "pan" };
-    else if (!editor.open) return;
-    else if (onHandle) drag = { kind: "resize", handle: onHandle.dataset.handle, zone: state.zones.find((z) => z.id === editor.selected) };
+    const full = state.logoMode && state.masks.length >= MAX_MASKS;
+    if (ev.button === 1 || (!layerOn() && zoomed())) drag = { kind: "pan" };
+    else if (!layerOn()) return;
+    else if (onHandle) drag = { kind: "resize", handle: onHandle.dataset.handle, zone: itemById(editor.selected) };
     else if (onZone && onZone.dataset.zone !== editor.draft?.id) {
       selectZone(onZone.dataset.zone);
-      drag = { kind: "move", zone: state.zones.find((z) => z.id === onZone.dataset.zone) };
-    } else if (editor.tool === "select") {
+      drag = { kind: "move", zone: itemById(onZone.dataset.zone) };
+    } else if ((!state.logoMode && editor.tool === "select") || full) {
       if (editor.selected) selectZone(null);
+      if (full) { editor.hint = `${MAX_MASKS} masks is the most there can be. Delete one to draw another.`; syncLogoBar(); }
       if (!zoomed()) return;
       drag = { kind: "pan" };
-    } else if (editor.tool === "auto") drag = { kind: "click" };
+    } else if (!state.logoMode && editor.tool === "auto") drag = { kind: "click" };
     else {
       if (editor.selected) selectZone(null);
       const page = curPage();
-      drag = { kind: editor.shape === "polygon" ? "lasso" : "draw", points: [f] };
-      editor.draft = { id: newZoneId(), kind: editor.tool, shape: editor.shape === "polygon" ? "polygon" : editor.shape, x: f.x, y: f.y, width: 0, height: 0, points: editor.shape === "polygon" ? [f] : undefined, page: editor.tool === "protect" && $("#zone-all").checked ? null : page.key };
+      const shape = state.logoMode ? $("#logo-shape").value : editor.shape;
+      drag = { kind: shape === "polygon" ? "lasso" : "draw", points: [f] };
+      editor.draft = { id: newZoneId(), kind: state.logoMode ? "logo" : editor.tool, shape, x: f.x, y: f.y, width: 0, height: 0, points: shape === "polygon" ? [f] : undefined, page: state.logoMode || (editor.tool === "protect" && $("#zone-all").checked) ? null : page.key };
     }
     if (!drag || (drag.kind !== "pan" && drag.kind !== "click" && drag.kind !== "draw" && drag.kind !== "lasso" && !drag.zone)) return;
     Object.assign(drag, { id: ev.pointerId, start: f, cx: ev.clientX, cy: ev.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop, changed: false });
@@ -929,7 +964,7 @@ function bindStagePointer() {
       z = { ...d.zone, ...rectFrom(fixed, f) };
       if (z.shape === "polygon") z = d.zone; // polygons resize by their points
     }
-    setZone(z);
+    putItem(z);
     positionLogoBox();
     schedulePreview();
   });
@@ -946,7 +981,7 @@ function bindStagePointer() {
       const draft = editor.draft;
       editor.draft = null;
       if (d.kind === "lasso" && d.points.length >= 3) Object.assign(draft, { points: simplifyPath(d.points), ...boundsOf(simplifyPath(d.points)) });
-      if (draft.width >= 0.008 && draft.height >= 0.008) { editor.hint = ""; addZone(draft); }
+      if (draft.width >= 0.008 && draft.height >= 0.008) { editor.hint = ""; draft.kind === "logo" ? addMask(draft) : addZone(draft); }
       else positionLogoBox();
     } else if (d.changed) editsChanged();
   };
@@ -959,59 +994,252 @@ function bindStagePointer() {
   }, { passive: false });
 }
 
-// ------------------------------------------------------------------ Remove logo
+// ------------------------------------------------------------------ Remove logo: up to 8 masks that follow small shifts
+const LOGO_HINT = "Drag over a logo or watermark on the preview. It is cleared on every page, and each mask follows its logo if it shifts a little.";
 function setLogoMode(on) {
   if (on && editor.open) openEditor(false);
   state.logoMode = on;
+  editor.selected = null;
+  editor.hint = "";
   $("#logo-btn").setAttribute("aria-pressed", String(on));
   $("#logo-bar").hidden = !on;
   $("#canvas-wrap").classList.toggle("drawing", on);
-  $("#logo-shape").value = state.logo?.shape || "ellipse";
   if (on) setCompare(false);
+  syncLogoBar();
   positionLogoBox();
   fitPreview();
 }
 
-function bindLogoDrawing() {
-  const canvas = $("#preview");
-  let start = null, before = null, changed = false;
-  canvas.addEventListener("pointerdown", (ev) => {
-    if (!state.logoMode) return;
-    start = framePoint(ev);
-    before = state.logo;
-    changed = false;
-    setCapture(canvas, ev);
-  });
-  canvas.addEventListener("pointermove", (ev) => {
-    if (!start) return;
-    const r = rectFrom(start, framePoint(ev));
-    if (!changed) { checkpoint(); changed = true; }
-    state.logo = { x: r.x * 100, y: r.y * 100, width: r.width * 100, height: r.height * 100, shape: $("#logo-shape").value };
-    positionLogoBox();
-  });
-  canvas.addEventListener("pointerup", () => {
-    if (!start) return;
-    start = null;
-    if (changed && state.logo && (state.logo.width < 0.5 || state.logo.height < 0.5)) { state.logo = before; history.past.pop(); syncUndo(); }
-    if (changed) editsChanged();
-  });
-  // a scroll, system gesture or second finger interrupts the drag: end it and keep what was there
-  canvas.addEventListener("pointercancel", () => {
-    if (!start) return;
-    start = null;
-    if (changed) { state.logo = before; history.past.pop(); syncUndo(); }
-    positionLogoBox();
-  });
+function addMask(draft) {
+  if (state.masks.length >= MAX_MASKS) return null;
+  const m = cleanMask({ ...draft, ref: curPage().key, track: true });
+  if (!m) return null;
+  checkpoint();
+  state.masks = [...state.masks, m];
+  editor.selected = m.id;
+  editsChanged();
+  return m;
+}
+
+/** Change one mask without moving its anchor (the Follow toggle). */
+function patchMask(id, patch) {
+  checkpoint();
+  state.masks = state.masks.map((m) => (m.id === id ? { ...m, ...patch } : m));
+  editsChanged();
+}
+
+/** The pages a mask is applied to: every page but those set to Original or to skip the logo masks. */
+function masked(page) {
+  const e = state.pageEdits[page.key];
+  return !(e?.skipLogoRemoval || e?.invertMode === "keep-original");
+}
+
+/** Whether mask `id` was searched for on page `key` and not found. */
+function missedOn(key, id) {
+  const m = state.masks.find((x) => x.id === id);
+  const s = m && knownShift(key, m);
+  return !!s && !s.found && !s.na;
+}
+
+function maskStatus(m) {
+  if (!m.track) return "Same spot on every page";
+  if (!m.ref || !pageByKey(m.ref)) return "Move it once to follow again";
+  const t = tplCache.get(maskKey(m));
+  if (t === null) return "Nothing inside to follow: same spot";
+  const pages = state.pages.filter(masked);
+  let found = 0, searched = 0, waiting = 0;
+  for (const p of pages) {
+    const sh = knownShift(p.key, m);
+    if (!sh) waiting++;
+    else if (!sh.na) { searched++; if (sh.found) found++; }
+  }
+  if (waiting) return `Looking… ${pages.length - waiting} of ${pages.length} pages`;
+  return found === searched ? `Found on all ${searched} page${searched === 1 ? "" : "s"}` : `Found on ${found} of ${searched} pages`;
+}
+
+function syncLogoBar() {
+  if (!state.logoMode) return;
+  $("#mask-list").replaceChildren(...state.masks.map((m, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "zone-chip zone-logo";
+    b.dataset.zone = m.id;
+    b.textContent = `Mask ${i + 1}`;
+    b.setAttribute("aria-pressed", String(m.id === editor.selected));
+    b.onclick = () => selectZone(m.id === editor.selected ? null : m.id);
+    return b;
+  }));
+  const sel = state.masks.find((m) => m.id === editor.selected);
+  $("#mask-sel").classList.toggle("off", !sel); // hidden but keeping its room (no jump while drawing)
+  if (sel) {
+    $("#mask-track").checked = sel.track;
+    $("#mask-poly").disabled = sel.shape === "polygon";
+    $("#mask-status").textContent = maskStatus(sel);
+    $("#mask-status").title = sel.track ? "Where it is not found, the mask stays where you drew it. Next miss shows those pages." : "";
+  }
+  $("#logo-clear").disabled = !state.masks.length;
+  $("#mask-miss").disabled = nextMiss() < 0;
+  const full = state.masks.length >= MAX_MASKS;
+  $("#area-hint").textContent = editor.hint || (full ? `${MAX_MASKS} masks: the most there can be. Delete one to draw another.` : LOGO_HINT);
+}
+
+/** The next page (after the current one, wrapping round) where a mask was not found, or -1. */
+function nextMiss() {
+  const n = state.pages.length;
+  for (let k = 1; k <= n; k++) {
+    const page = state.pages[(state.current + k) % n];
+    if (masked(page) && state.masks.some((m) => missedOn(page.key, m.id))) return (state.current + k) % n;
+  }
+  return -1;
 }
 
 function bindAreaTools() {
   $("#logo-btn").onclick = () => setLogoMode(!state.logoMode);
   $("#logo-done").onclick = () => setLogoMode(false);
-  $("#logo-clear").onclick = () => { if (!state.logo) return; checkpoint(); state.logo = null; editsChanged(); };
+  $("#logo-clear").onclick = () => { if (!state.masks.length) return; checkpoint(); state.masks = []; editor.selected = null; editsChanged(); };
   $("#area-undo").onclick = undo;
-  $("#logo-shape").onchange = (e) => { if (state.logo) { checkpoint(); state.logo = { ...state.logo, shape: e.target.value }; editsChanged(); } };
-  bindLogoDrawing();
+  $("#mask-track").onchange = (e) => { if (editor.selected) patchMask(editor.selected, { track: e.target.checked }); };
+  $("#mask-del").onclick = () => deleteZone();
+  $("#mask-poly").onclick = () => {
+    const z = itemById(editor.selected);
+    if (!z || z.shape === "polygon") return;
+    checkpoint();
+    putItem(toPolygon(z));
+    editor.hint = "Drag the points to follow the logo's outline.";
+    editsChanged();
+  };
+  $("#mask-miss").onclick = () => { const i = nextMiss(); if (i >= 0) selectPage(i); };
 }
+
+// ------------------------------------------------------------------ logo masks: templates and tracking (track.js)
+// A mask's template is the grey picture under it on the page it was drawn on (its ref page). Every other page is
+// searched for it once, in the background, at a small size; the result moves the mask on that page in the preview,
+// the thumbnails and the export alike.
+const STILL = Object.freeze({ dx: 0, dy: 0, score: 1, found: true });
+const maskKey = (m) => `${m.ref}|${[m.x, m.y, m.width, m.height].map((v) => v.toFixed(4)).join(",")}`;
+const tplCache = new Map();   // maskKey -> template, null (nothing to follow), or a promise while it is made
+const greyCache = new Map();  // `${pageKey}|${W}x${H}` -> grey image of a page, the most recent up to GREY_BYTES
+const GREY_BYTES = 24 * 1048576; // about 160 slides at 512 × 288: a second mask on a long deck renders nothing again
+let greyBytes = 0;
+const shiftCache = new Map(); // `${pageKey}|${maskKey}` -> { dx, dy, score, found, na? }
+const pageByKey = (key) => state.pages.find((p) => p.key === key);
+
+/** Where mask m lands on page `key`: its own spot on its ref page or when it does not follow, else the search result (null: not searched yet). */
+function knownShift(key, m) {
+  if (!m.track || !m.ref || m.ref === key || tplCache.get(maskKey(m)) === null) return STILL;
+  return shiftCache.get(`${key}|${maskKey(m)}`) || null;
+}
+const shownMask = (m, key) => { const s = knownShift(key, m); return shiftMask(m, s?.found ? s : null); };
+
+/** The masks for one page's filter job: each with its shift there, or its template for the worker to search with. */
+function masksFor(page) {
+  if (!masked(page)) return [];
+  return state.masks.map((m) => {
+    const shift = knownShift(page.key, m);
+    const t = shift ? null : tplCache.get(maskKey(m));
+    return { ...m, shift, tpl: t instanceof Promise ? null : t || null };
+  });
+}
+
+/** Keep the shifts a filter job found. Returns whether any was new. */
+function storeShifts(key, masks, shifts) {
+  let added = false;
+  masks.forEach((m, k) => {
+    const s = shifts?.[k];
+    const ck = `${key}|${maskKey(m)}`;
+    if (s && !m.shift && m.tpl && !shiftCache.has(ck)) { shiftCache.set(ck, s); added = true; }
+  });
+  return added;
+}
+
+/** A page at the tracking size, as a grey image (rendered once, kept while the cache has room). */
+async function trackGrey(page, W, H) {
+  const k = `${page.key}|${W}x${H}`;
+  if (greyCache.has(k)) { const g = greyCache.get(k); greyCache.delete(k); greyCache.set(k, g); return g; }
+  const { ctx, canvas } = await renderPage(page.source, page.index, { width: W });
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  canvas.width = canvas.height = 0;
+  const g = greyImage(img.data, img.width, img.height, W, H);
+  greyCache.set(k, g);
+  greyBytes += g.length;
+  while (greyBytes > GREY_BYTES && greyCache.size > 1) {
+    const [oldest, old] = greyCache.entries().next().value;
+    greyCache.delete(oldest);
+    greyBytes -= old.length;
+  }
+  return g;
+}
+
+/** The template of a mask, made once from its ref page. */
+async function ensureTemplate(m) {
+  const k = maskKey(m);
+  if (tplCache.has(k)) return tplCache.get(k);
+  const ref = pageByKey(m.ref);
+  if (!ref) return null;
+  const [W, H] = trackSize(ref.size[0], ref.size[1]);
+  const job = trackGrey(ref, W, H).then((g) => makeTemplate(g, W, H, m), (err) => { console.error("Mask template failed", err); return null; });
+  tplCache.set(k, job);
+  const t = await job;
+  tplCache.set(k, t);
+  return t;
+}
+
+let trackGen = 0, trackTimer = 0;
+function scheduleTracking() {
+  clearTimeout(trackTimer);
+  trackTimer = setTimeout(runTracking, 300);
+}
+
+/** Search every page for every following mask that has not been searched for there yet, the current page first. */
+async function runTracking() {
+  const gen = ++trackGen;
+  const live = new Set(state.masks.map(maskKey));
+  for (const k of shiftCache.keys()) if (!live.has(k.slice(k.indexOf("|") + 1))) shiftCache.delete(k);
+  for (const k of tplCache.keys()) if (!live.has(k)) tplCache.delete(k);
+  if (!state.masks.length) { greyCache.clear(); greyBytes = 0; }
+  const follow = state.masks.filter((m) => m.track && m.ref);
+  const tpls = await Promise.all(follow.map(ensureTemplate));
+  if (gen !== trackGen) return;
+  syncLogoBar();
+  const n = state.pages.length;
+  for (let k = 0; k < n; k++) {
+    const page = state.pages[(state.current + k) % n];
+    if (!page) return;
+    const todo = follow.map((m, i) => [m, tpls[i]]).filter(([m, t]) => t && !knownShift(page.key, m));
+    if (!todo.length) continue;
+    for (const [m, t] of todo) {
+      const ck = `${page.key}|${maskKey(m)}`;
+      if (!sameShape(page.size[0], page.size[1], t.W, t.H)) { shiftCache.set(ck, { dx: 0, dy: 0, score: 0, found: false, na: true }); continue; }
+      let g = null;
+      try { g = await trackGrey(page, t.W, t.H); } catch (err) { console.error(`Mask search on page ${page.index + 1} failed`, err); }
+      if (gen !== trackGen) return;
+      if (!shiftCache.has(ck)) shiftCache.set(ck, g ? findShift(g, t.W, t.H, t) : { dx: 0, dy: 0, score: 0, found: false, na: true });
+    }
+    drawThumbMasks(page);
+    if (page === curPage()) { positionLogoBox(); schedulePreview(); }
+    if (k % 4 === 0) syncLogoBar();
+    await new Promise((r) => setTimeout(r, 0)); // keep the page responsive between renders
+  }
+  syncLogoBar();
+}
+
+/** The mask outlines on one thumbnail, where each mask lands on that page; a dashed outline where it was not found. */
+function drawThumbMasks(page) {
+  const li = document.querySelector(`.thumb[data-key="${page.key}"]`);
+  const svg = li?.querySelector(".thumb-masks");
+  if (!svg) return;
+  const on = masked(page);
+  let missed = 0;
+  svg.replaceChildren(...(on ? state.masks : []).map((m) => {
+    const s = knownShift(page.key, m);
+    const miss = !!s && !s.found && !s.na;
+    if (miss) missed++;
+    return shapeEl(shiftMask(m, s?.found ? s : null), { class: `m${miss ? " miss" : ""}${s ? "" : " pending"}`, "vector-effect": "non-scaling-stroke" });
+  }));
+  li.classList.toggle("mask-miss", missed > 0);
+  labelThumb(li);
+}
+const drawAllThumbMasks = () => state.pages.forEach(drawThumbMasks);
 
 function bindEditor() {
   $("#edit-btn").onclick = () => openEditor(!editor.open);
@@ -1115,7 +1343,7 @@ function bindEditorKeys() {
     if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); stepZoom(1); return; }
     if (mod && e.key === "-") { e.preventDefault(); stepZoom(-1); return; }
     if (e.key === " " && !e.repeat && (e.target === document.body || e.target.closest("#canvas-wrap"))) { e.preventDefault(); setCompare(true); return; }
-    if (!editor.open || !editor.selected || e.target.closest("input, select, textarea")) return;
+    if (!layerOn() || !editor.selected || e.target.closest("input, select, textarea")) return;
     const step = e.shiftKey ? 0.02 : 0.005;
     const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (moves[e.key]) { e.preventDefault(); e.stopImmediatePropagation(); nudgeZone(...moves[e.key]); }
@@ -1396,7 +1624,17 @@ async function doExport() {
   exportAbort = new AbortController();
   const started = performance.now();
   try {
-    const { bytes, pipeline, sheets } = await exportPdf(pages, { ...state.settings, filters: withInvert(state.settings.filters), invertAll: state.settings.invert === "all", logo: state.logo, pageEdits: state.pageEdits, zones: state.zones }, {
+    // masks that follow shifts need their templates; pages not searched yet are searched as they are exported
+    const tpls = await Promise.all(state.masks.map((m) => (m.track && m.ref ? ensureTemplate(m) : null)));
+    const masks = state.masks.map((m, k) => ({ ...m, tpl: tpls[k] || null }));
+    const onMaskShifts = (key, shifts) => {
+      const page = pageByKey(key);
+      if (page && storeShifts(key, masks.map((m) => ({ ...m, shift: knownShift(key, m) })), shifts)) drawThumbMasks(page);
+    };
+    const { bytes, pipeline, sheets } = await exportPdf(pages, {
+      ...state.settings, filters: withInvert(state.settings.filters), invertAll: state.settings.invert === "all", pageEdits: state.pageEdits, zones: state.zones,
+      masks, maskShift: knownShift, onMaskShifts,
+    }, {
       pool, signal: exportAbort.signal,
       onProgress: ({ done, total, stage }) => {
         const pct = Math.round((done / total) * 100);

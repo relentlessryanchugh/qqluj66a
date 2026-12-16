@@ -1,9 +1,10 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { isLightPage } from "./filters.js?v=8be3af7ad1";
-import { zoneRegions } from "./zones.js?v=8be3af7ad1";
-import { capViewport, jpegQuality, marginPt, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slotDecor, isMobileDevice } from "./layout.js?v=8be3af7ad1";
+import { isLightPage } from "./filters.js?v=c6b2e3804f";
+import { shiftMask, zoneRegions } from "./zones.js?v=c6b2e3804f";
+import { placeMasks } from "./track.js?v=c6b2e3804f";
+import { capViewport, jpegQuality, marginPt, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slotDecor, isMobileDevice } from "./layout.js?v=c6b2e3804f";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -289,7 +290,7 @@ export class FilterPool {
     for (let i = 0; i < size; i++) this.#spawn();
   }
   #spawn() {
-    const w = new Worker(new URL("./filter-worker.js?v=8be3af7ad1", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./filter-worker.js?v=c6b2e3804f", import.meta.url), { type: "module" });
     w.onmessage = (e) => {
       const job = this.busy.get(w);
       this.busy.delete(w);
@@ -297,7 +298,7 @@ export class FilterPool {
       this.#pump();
       if (!job) return;
       if (e.data.error) job.reject(new Error(e.data.error));
-      else { const img = new ImageData(new Uint8ClampedArray(e.data.buffer), job.width, job.height); img.filterMs = e.data.ms; job.resolve(img); }
+      else { const img = new ImageData(new Uint8ClampedArray(e.data.buffer), job.width, job.height); img.filterMs = e.data.ms; img.maskShifts = e.data.shifts; job.resolve(img); }
     };
     w.onerror = (e) => this.#lose(w, new Error(`The image filter crashed${e.message ? `: ${e.message}` : ""}`));
     w.onmessageerror = () => this.#lose(w, new Error("The image filter returned unreadable data"));
@@ -357,14 +358,19 @@ function canvasToBytes(canvas, png, quality) {
   });
 }
 
-function filterMessage(settings, pageEdit, imageBoxes = null) {
+/** The logo masks for one page, each with its known shift there (settings.maskShift) or its template to search with. */
+function masksFor(settings, key) {
+  return (settings.masks || []).map((m) => ({ ...m, shift: settings.maskShift?.(key, m) || null }));
+}
+
+function filterMessage(settings, pageEdit, imageBoxes = null, key = "") {
   return {
     filters: settings.filters,
     imageBoxes,
     invertAll: !!settings.invertAll,
     preserveImages: settings.preserve,
     inkWeight: settings.ink,
-    logoSelections: settings.logo ? [settings.logo] : [],
+    masks: masksFor(settings, key),
     finalTouch: pageEdit || undefined,
   };
 }
@@ -448,7 +454,7 @@ async function placeVector(out, pages, libs, settings, geom, { onProgress, signa
       whiteUnderlay(libs.get(source.id), src, box);
       src.drawRectangle({ x: box.x, y: box.y, width: box.width, height: box.height, color: rgb(1, 1, 1), blendMode: BlendMode.Difference });
     }
-    if (settings.logo) drawLogo(src, displayBoxToUser(box, rot, settings.logo), settings.logo.shape);
+    if (settings.masks?.length) drawMasks(src, await vectorShifts(source, index, settings), settings, (u, v) => displayToUser(box, rot, u, v));
     const embedded = await out.embedPage(src, { left: box.x, bottom: box.y, right: box.x + box.width, top: box.y + box.height });
     const sideways = rot === 90 || rot === 270;
     const pl = placeOnSheet(k, sideways ? embedded.height : embedded.width, sideways ? embedded.width : embedded.height, geom);
@@ -481,11 +487,7 @@ async function placeImageVector(out, sheetPage, source, k, settings, geom, inver
   if (invert && (settings.invertAll || !(await isLightSourcePage(source, 0)))) {
     sheetPage.drawRectangle({ x: pl.x, y: pl.y, width: pl.width, height: pl.height, color: rgb(1, 1, 1), blendMode: BlendMode.Difference });
   }
-  if (settings.logo) {
-    const L = settings.logo;
-    const r = { x: pl.x + (L.x / 100) * pl.width, y: pl.y + (1 - (L.y + L.height) / 100) * pl.height, width: (L.width / 100) * pl.width, height: (L.height / 100) * pl.height };
-    drawLogo(sheetPage, r, L.shape);
-  }
+  if (settings.masks?.length) drawMasks(sheetPage, await vectorShifts(source, 0, settings), settings, (u, v) => [pl.x + u * pl.width, pl.y + (1 - v) * pl.height]);
   drawDecor(sheetPage, pl, geom);
 }
 
@@ -503,14 +505,12 @@ function pageRotation(page) {
   return a % 90 === 0 ? ((a % 360) + 360) % 360 : 0;
 }
 
-/** A box given in percent of the page as displayed (rotation applied, origin top-left) in PDF user space. */
-function displayBoxToUser(box, rot, L) {
-  const at = (u, v) => rot === 90 ? [box.x + v * box.width, box.y + u * box.height]
+/** A point given as fractions of the page as displayed (rotation applied, origin top-left) in PDF user space. */
+function displayToUser(box, rot, u, v) {
+  return rot === 90 ? [box.x + v * box.width, box.y + u * box.height]
     : rot === 180 ? [box.x + (1 - u) * box.width, box.y + v * box.height]
     : rot === 270 ? [box.x + (1 - v) * box.width, box.y + (1 - u) * box.height]
     : [box.x + u * box.width, box.y + (1 - v) * box.height];
-  const [ax, ay] = at(L.x / 100, L.y / 100), [bx, by] = at((L.x + L.width) / 100, (L.y + L.height) / 100);
-  return { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) };
 }
 
 /** Paint the page white underneath its content, so the Difference blend has a backdrop on pages that never paint one. */
@@ -523,9 +523,39 @@ function whiteUnderlay(doc, page, box) {
   else page.node.set(PDFName.of("Contents"), doc.context.obj([ref, page.node.get(PDFName.of("Contents"))].filter(Boolean)));
 }
 
-function drawLogo(page, r, shape) {
-  if (shape === "rectangle") page.drawRectangle({ ...r, color: rgb(1, 1, 1) });
-  else page.drawEllipse({ x: r.x + r.width / 2, y: r.y + r.height / 2, xScale: r.width / 2, yScale: r.height / 2, color: rgb(1, 1, 1) });
+/**
+ * Where each logo mask goes on one page of the vector export: the known shift, or a search on a small
+ * render of the page (only when a mask still needs one).
+ */
+async function vectorShifts(source, index, settings) {
+  const key = `${source.id}:${index}`;
+  const masks = masksFor(settings, key);
+  const t = masks.find((m) => !m.shift && m.track !== false && m.tpl)?.tpl;
+  if (!t) return masks.map((m) => m.shift);
+  const { ctx, canvas } = await renderPage(source, index, { width: t.W });
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  canvas.width = canvas.height = 0;
+  const shifts = placeMasks(img.data, img.width, img.height, masks);
+  settings.onMaskShifts?.(key, shifts);
+  return shifts;
+}
+
+/** Paint the logo masks white, each at its shift. toUser(u, v): a point of the page (fractions, top-left origin) in PDF space. */
+function drawMasks(page, shifts, settings, toUser) {
+  settings.masks.forEach((m, k) => {
+    const g = shiftMask(m, shifts[k]?.found ? shifts[k] : null);
+    const white = { color: rgb(1, 1, 1) };
+    if (g.shape === "polygon") {
+      // drawSvgPath flips y (SVG is y-down), so the points go in with y negated
+      const d = g.points.map((p, i) => { const [x, y] = toUser(p.x, p.y); return `${i ? "L" : "M"} ${x} ${-y}`; }).join(" ");
+      page.drawSvgPath(`${d} Z`, { x: 0, y: 0, ...white });
+      return;
+    }
+    const [ax, ay] = toUser(g.x, g.y), [bx, by] = toUser(g.x + g.width, g.y + g.height);
+    const r = { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) };
+    if (g.shape === "rectangle") page.drawRectangle({ ...r, ...white });
+    else page.drawEllipse({ x: r.x + r.width / 2, y: r.y + r.height / 2, xScale: r.width / 2, yScale: r.height / 2, ...white });
+  });
 }
 
 /** Smart Invert leaves light pages alone; the vector path decides from a small render of the page. */
@@ -576,8 +606,12 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
       const { ctx, canvas, imageBoxes: boxes } = await renderPage(source, index, { scale, canvas: work, intent: "print", images: keepImages });
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const edit = editFor(settings, page);
-      const filter = settings.filters.length || settings.logo || hasEdit(edit);
-      inFlight.push(filter ? pool.run(img, filterMessage(settings, hasEdit(edit) ? edit : null, boxes), { transfer: true }) : Promise.resolve(img));
+      const filter = settings.filters.length || settings.masks?.length || hasEdit(edit);
+      const key = `${source.id}:${index}`;
+      inFlight.push(filter ? pool.run(img, filterMessage(settings, hasEdit(edit) ? edit : null, boxes, key), { transfer: true }).then((out) => {
+        if (out.maskShifts) settings.onMaskShifts?.(key, out.maskShifts);
+        return out;
+      }) : Promise.resolve(img));
       if (inFlight.length > pool.size) await placeNext(); // one page past the pool keeps rendering overlapped with filtering
     }
     while (inFlight.length) await placeNext();

@@ -30,6 +30,34 @@ export function cleanZone(z) {
   return width > 0 && height > 0 ? { ...out, x, y, width, height } : null;
 }
 
+/**
+ * Logo masks: up to MAX_MASKS shapes cleared on every page. { id, kind: "logo", shape, x, y, width, height,
+ * points?, ref, track }: the geometry is where the mask sits on page `ref` (the page it was drawn or last
+ * moved on); with track on, it follows the logo when it shifts a little on other pages (track.js).
+ */
+export const MAX_MASKS = 8;
+export function cleanMask(m) {
+  const z = cleanZone({ ...m, kind: "protect", page: null });
+  return z ? { ...z, kind: "logo", page: null, ref: typeof m.ref === "string" ? m.ref : null, track: m.track !== false } : null;
+}
+
+/** A mask moved by a tracked shift ({ dx, dy } fractions, or null for none). It may go past the page edge with its logo. */
+export function shiftMask(m, s) {
+  if (!s || (!s.dx && !s.dy)) return m;
+  const moved = { ...m, x: m.x + s.dx, y: m.y + s.dy };
+  if (m.shape === "polygon") moved.points = m.points.map((p) => ({ x: p.x + s.dx, y: p.y + s.dy }));
+  return moved;
+}
+
+/** A mask as an erase region for the worker (percent of the page). */
+export function maskRegion(m) {
+  return {
+    action: "erase", shape: m.shape,
+    x: m.x * 100, y: m.y * 100, width: m.width * 100, height: m.height * 100,
+    ...(m.shape === "polygon" ? { points: m.points.map((p) => ({ x: p.x * 100, y: p.y * 100 })) } : {}),
+  };
+}
+
 /** The zones that apply to one page. */
 export const zonesOn = (zones, key) => (zones || []).filter((z) => !z.page || z.page === key);
 
@@ -76,15 +104,18 @@ export function simplifyPath(points, tol = 0.004, max = 48) {
   while (stack.length) {
     const [a, b] = stack.pop();
     const A = points[a], B = points[b];
-    const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1e-9;
+    const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy);
     let far = -1, dist = tol;
     for (let i = a + 1; i < b; i++) {
-      const d = Math.abs(dy * (points[i].x - A.x) - dx * (points[i].y - A.y)) / len;
+      // a loop that ends where it started has no line from A to B: measure from A instead
+      const d = len > 1e-6 ? Math.abs(dy * (points[i].x - A.x) - dx * (points[i].y - A.y)) / len : Math.hypot(points[i].x - A.x, points[i].y - A.y);
       if (d > dist) { dist = d; far = i; }
     }
     if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
   }
   let out = points.filter((_, i) => keep[i]);
+  const first = out[0], last = out[out.length - 1];
+  if (out.length > 3 && Math.hypot(last.x - first.x, last.y - first.y) < tol) out.pop(); // the shape closes by itself
   if (out.length > max) out = out.filter((_, i) => i % Math.ceil(out.length / max) === 0);
   return out;
 }

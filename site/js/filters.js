@@ -1,6 +1,8 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
+import { placeMasks } from "./track.js?v=c6b2e3804f";
+import { maskRegion, shiftMask } from "./zones.js?v=c6b2e3804f";
 
 export const INK_WINDOW = { fine: 22, standard: 34, bold: 48 };
 
@@ -1093,12 +1095,11 @@ export function pageTouchUp(px, w, h, orig, ft) {
   for (const r of regions) if (r.action !== "preserve") drawRegion(px, w, h, r, orig);
 }
 
-/** Paint a logo/watermark box (percent of the page) white. shape: "rectangle" or "ellipse". */
-export function whiteoutBox(px, w, h, sel) {
-  drawRegion(px, w, h, { ...sel, shape: sel.shape === "rectangle" ? "rectangle" : "ellipse", action: "erase" }, null);
-}
-
-/** Full per-page pipeline. msg: { filters, preserveImages, inkWeight, windowSize, logoSelections, finalTouch } */
+/**
+ * Full per-page pipeline. msg: { filters, preserveImages, inkWeight, windowSize, masks, finalTouch }.
+ * masks: the logo masks (zones.js) with a template (tpl) or a known shift for this page (track.js).
+ * msg.maskShifts is set to where each mask was placed, so the page can show and reuse it.
+ */
 export function processPage(px, w, h, msg) {
   const ft = msg.finalTouch;
   const ink = msg.inkWeight;
@@ -1106,6 +1107,10 @@ export function processPage(px, w, h, msg) {
   // Protect zones put back the original pixels and Invert zones flip them, so both need a copy of the page as rendered
   const orig = ft?.regions?.some((r) => r.action === "preserve" || r.action === "invert") ? px.slice() : null;
   const mode = resolveMode(msg.filters || [], ft);
+  // the logo masks are found on the page as rendered, before any filter changes it
+  const masks = mode.skipLogo ? [] : msg.masks || [];
+  const shifts = placeMasks(px, w, h, masks);
+  msg.maskShifts = shifts;
   // "auto" Smart Invert only flips dark pages; an already-light page keeps its background
   // (blank pages still go through applyFilters, which turns them pure white).
   let filters = mode.filters;
@@ -1118,6 +1123,6 @@ export function processPage(px, w, h, msg) {
   const keepDark = filters.includes("threshold") && !filters.includes("invert") && !blank && !light;
   if (!mode.skipAll && filters.length) applyFilters(px, w, h, filters, !!msg.preserveImages && !mode.skipAuto, keepDark ? 0 : windowSize, { imageBoxes: msg.imageBoxes });
   pageTouchUp(px, w, h, orig, ft);
-  if (!mode.skipLogo) for (const sel of msg.logoSelections || []) whiteoutBox(px, w, h, sel);
+  masks.forEach((m, k) => drawRegion(px, w, h, maskRegion(shiftMask(m, shifts[k]?.found ? shifts[k] : null)), null));
   return px;
 }
