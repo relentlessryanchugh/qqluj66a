@@ -1,6 +1,6 @@
 // Split PDF: extract chosen pages, custom ranges, every N pages, or one file per page.
 import { PDFDocument } from "../../vendor/pdf-lib.esm.min.js";
-import { $, $$, el, Thumbs, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, indicesToText, libDoc, nextToolsHtml, openPdfs, parseRanges, radioValue, rangesToIndices, setupIntake, showError, showFor, showWorkspace } from "./kit.js?v=5806fb4c0f";
+import { $, $$, el, Thumbs, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, indicesToText, libDoc, nextToolsHtml, openPdfs, parseRanges, radioValue, rangesToIndices, setupIntake, showError, showFor, showWorkspace } from "./kit.js?v=fe3746643c";
 
 let src = null;
 let picked = new Set();

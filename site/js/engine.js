@@ -1,10 +1,10 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=5806fb4c0f";
-import { shiftMask, zoneRegions } from "./zones.js?v=5806fb4c0f";
-import { placeMasks } from "./track.js?v=5806fb4c0f";
-import { JPEG_QUALITY, capViewport, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=5806fb4c0f";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=fe3746643c";
+import { shiftMask, zoneRegions } from "./zones.js?v=fe3746643c";
+import { placeMasks } from "./track.js?v=fe3746643c";
+import { JPEG_QUALITY, capViewport, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=fe3746643c";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -305,7 +305,7 @@ export class FilterPool {
     for (let i = 0; i < size; i++) this.#spawn();
   }
   #spawn() {
-    const w = new Worker(new URL("./filter-worker.js?v=5806fb4c0f", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./filter-worker.js?v=fe3746643c", import.meta.url), { type: "module" });
     w.onmessage = (e) => {
       const job = this.busy.get(w);
       this.busy.delete(w);

@@ -1,8 +1,8 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { placeMasks } from "./track.js?v=5806fb4c0f";
-import { maskRegion, shiftMask } from "./zones.js?v=5806fb4c0f";
+import { placeMasks } from "./track.js?v=fe3746643c";
+import { maskRegion, shiftMask } from "./zones.js?v=fe3746643c";
 
 export const INK_WINDOW = { fine: 22, standard: 34, bold: 48 };
 
@@ -222,6 +222,45 @@ function regionMask(w, h, regions) {
 const toY = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b;
 const CB = 0.564, CR = 0.713;
 
+/** Width of the copy the page is analysed on (background, pictures): the same shapes at any render size. */
+const ANALYSIS_W = 640;
+/** An area-averaged copy of the page, ANALYSIS_W wide (each output pixel is the mean of the pixels it covers). */
+function analysisCopy(px, w, h, W = ANALYSIS_W) {
+  const H = Math.max(1, Math.round((W * h) / w));
+  const sx = w / W, sy = h / H;
+  // separable box filter with fractional edges: rows first into a float buffer, then columns
+  const span = (n, s, i) => { const a = i * s, b = a + s; return [a, b, Math.floor(a), Math.min(n, Math.ceil(b))]; };
+  // the source columns each output column covers, with their weights (row by row: memory order)
+  const from = [], wt = [];
+  for (let X = 0; X < W; X++) {
+    const [a, b, i0, i1] = span(w, sx, X);
+    for (let i = i0; i < i1; i++) { const f = Math.min(b, i + 1) - Math.max(a, i); if (f > 0) { from.push(i, X); wt.push(f); } }
+  }
+  const tmp = new Float32Array(W * h * 3), m = wt.length;
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4, out = y * W * 3;
+    for (let t = 0; t < m; t++) {
+      const p = row + from[2 * t] * 4, q = out + from[2 * t + 1] * 3, f = wt[t];
+      tmp[q] += px[p] * f; tmp[q + 1] += px[p + 1] * f; tmp[q + 2] += px[p + 2] * f;
+    }
+  }
+  const acc = new Float32Array(W * 3), out = new Uint8ClampedArray(W * H * 4);
+  for (let Y = 0; Y < H; Y++) {
+    const [a, b, j0, j1] = span(h, sy, Y);
+    acc.fill(0);
+    for (let j = j0; j < j1; j++) {
+      const f = (Math.min(b, j + 1) - Math.max(a, j)) / (sx * sy);
+      if (f <= 0) continue;
+      for (let q = 0, t = j * W * 3; q < W * 3; q++) acc[q] += tmp[t + q] * f;
+    }
+    for (let X = 0; X < W; X++) {
+      const o = (Y * W + X) * 4;
+      out[o] = acc[X * 3]; out[o + 1] = acc[X * 3 + 1]; out[o + 2] = acc[X * 3 + 2]; out[o + 3] = 255;
+    }
+  }
+  return { px: out, w: W, h: H };
+}
+
 /**
  * The slide's own background colour, estimated on a coarse grid so gradients, vignettes and
  * coloured themes (purple, navy, chalkboard green, maroon) are each measured where they are.
@@ -231,7 +270,15 @@ const CB = 0.564, CR = 0.713;
  */
 export function backgroundModel(px, w, h) {
   if (!w || !h) return null;
-  const gw = Math.max(4, Math.min(48, Math.round(w / 24))), gh = Math.max(3, Math.round((gw * h) / w));
+  // measured on a copy of a fixed size, so the preview and every export layout get the same model
+  if (w >= 480 && w !== ANALYSIS_W) {
+    const a = analysisCopy(px, w, h), m = backgroundModel(a.px, a.w, a.h);
+    if (m) { a.cw = m.cw; a.ch = m.ch; m.cw *= w / a.w; m.ch *= h / a.h; m.small = a; }
+    return m;
+  }
+  // a fixed grid (cells of the same share of the page at any render size), so the preview, a 1-up and an 8-up
+  // export all measure the same background and find the same pictures; tiny renders use cells of 10 px
+  const gw = w >= 480 ? 48 : Math.max(4, Math.round(w / 10)), gh = Math.max(3, Math.round((gw * h) / w));
   const cw = w / gw, ch = h / gh, n = gw * gh;
   const Y = new Float32Array(n), U = new Float32Array(n), V = new Float32Array(n), ok = new Uint8Array(n);
   const hist = new Uint32Array(64);
@@ -278,6 +325,63 @@ export function backgroundModel(px, w, h) {
         }
       }
       if (ny.length >= 4 && (Math.abs(Y[c] - med(ny)) > 14 || Math.abs(U[c] - med(nu)) > 10 || Math.abs(V[c] - med(nv)) > 10)) reject[c] = 1;
+    }
+  }
+  // a patch of flat cells that differs sharply from the page's own background is a coloured fill too (the dark
+  // green inside a drawn cell, a dark panel), even when it is big enough to agree with its own neighbours. A
+  // vignette or a gradient changes gradually at its border, a fill steps
+  {
+    const gy = [], gu = [], gv = [];
+    for (let c = 0; c < n; c++) if (ok[c] && !reject[c]) { gy.push(Y[c]); gu.push(U[c]); gv.push(V[c]); }
+    if (gy.length >= 8) {
+      const mY = med(gy), mU = med(gu), mV = med(gv);
+      // on a near-black slide a flat dark grey (a charcoal shirt, luma ~35) already stands well apart
+      const gapY = mY < 16 ? 22 : 35;
+      const odd = (c) => ok[c] && !reject[c] && (Math.abs(Y[c] - mY) > gapY || Math.hypot(U[c] - mU, V[c] - mV) > 20);
+      const comp = new Int32Array(n).fill(-1), list = [];
+      const huePatches = [];
+      for (let s0 = 0; s0 < n; s0++) {
+        if (comp[s0] !== -1 || !odd(s0)) continue;
+        list.length = 0; list.push(s0); comp[s0] = s0;
+        for (let q = 0; q < list.length; q++) {
+          const c = list[q], x = c % gw, y = (c - x) / gw;
+          for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+            if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+            const d = ny * gw + nx;
+            if (comp[d] === -1 && odd(d)) { comp[d] = s0; list.push(d); }
+          }
+        }
+        if (list.length >= n * 0.15) continue;
+        let step = 0, edges = 0, around = 0;
+        for (const c of list) {
+          const x = c % gw, y = (c - x) / gw;
+          for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+            if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+            const d = ny * gw + nx;
+            if (comp[d] === s0) continue;
+            around++;
+            if (!ok[d] || reject[d]) continue;
+            step += Math.abs(Y[c] - Y[d]) + Math.hypot(U[c] - U[d], V[c] - V[d]); edges++;
+          }
+        }
+        // a patch of another hue set mostly in content (the green inside a drawn cell) is a fill; patches of a
+        // textured coloured background sit among background cells
+        const pu = med(list.map((c) => U[c])), pv = med(list.map((c) => V[c]));
+        if (Math.hypot(pu - mU, pv - mV) > 20 && edges < around * 0.5) { huePatches.push({ cells: list.slice(), pu, pv }); continue; }
+        // no background beside it at all: enclosed by a picture or a panel (a dark shirt inside a photo)
+        if (!edges || step / edges > 30) for (const c of list) reject[c] = 1;
+      }
+      // ...unless that hue covers much of the page altogether: a textured coloured background broken into
+      // patches by its own texture (a red cover slide) is the slide's background
+      for (const p of huePatches) {
+        let total = 0;
+        for (const q of huePatches) {
+          // same hue (lighter and darker red of one textured background): within 25 degrees
+          const cos = (p.pu * q.pu + p.pv * q.pv) / (Math.hypot(p.pu, p.pv) * Math.hypot(q.pu, q.pv) || 1);
+          if (cos > 0.906) total += q.cells.length;
+        }
+        if (total < n * 0.08) for (const c of p.cells) reject[c] = 1;
+      }
     }
   }
   // a flat cell that disagrees with its neighbours is a coloured fill on the slide (highlighter band, banner):
@@ -372,6 +476,7 @@ function inkOf(r, g, b, bY, bU, bV, out) {
  */
 function inkMap(px, w, h, model, clear, mono = false, monoLut = null) {
   const S = bgSampler(model, w), bg = new Float32Array(3), ink = new Float64Array(3);
+  const ink2 = new Float64Array(3), out3 = new Float64Array(3), tints = new Map();
   // page contrast: faint scans get stretched so their strongest marks print solid
   let gain = 1;
   if (clear) {
@@ -414,46 +519,181 @@ function inkMap(px, w, h, model, clear, mono = false, monoLut = null) {
       if (a > 1) a = 1;
       // part of a flat coloured fill (highlighter band, banner), measured in this cell or a neighbour:
       // a light tint of its hue, so text on it stays readable
+      let blend = -1, fi = -1;
       if (a > FILL_A) {
         const gx = Math.min(gw - 1, Math.floor(x / cw)), gy = frow / gw;
         const yy = toY(r, g, b), uu = CB * (b - yy), vv = CR * (r - yy);
+        let matched = false;
         for (let q = 0; q < 9; q++) { // this cell first, then its 8 neighbours (band corners sit diagonally)
           const cx = gx + ((q + 1) % 3) - 1, cy = gy + (((q / 3) | 0) + 1) % 3 - 1;
           if (cx < 0 || cy < 0 || cx >= gw || cy >= gh) continue;
           const f3 = (cy * gw + cx) * 3;
-          if (fill[f3] > -1e3 && Math.abs(yy - fill[f3]) < 16 && Math.abs(uu - fill[f3 + 1]) < 14 && Math.abs(vv - fill[f3 + 2]) < 14) { a = FILL_A; break; }
+          if (fill[f3] <= -1e3) continue;
+          if (fi < 0) fi = f3;
+          if (Math.abs(yy - fill[f3]) < 16 && Math.abs(uu - fill[f3 + 1]) < 14 && Math.abs(vv - fill[f3 + 2]) < 14) { a = FILL_A; matched = true; break; }
+        }
+        // on a fill but not its colour: measured against the fill, as a mark on it. Close to it (noise in the
+        // fill) is the fill; the soft edge of text on it fades from the tint into the text's own ink
+        if (!matched && fi >= 0) {
+          inkOf(r, g, b, fill[fi], fill[fi + 1], fill[fi + 2], ink2);
+          if (ink2[0] < 0.2) a = FILL_A;
+          else if (ink2[0] < 0.6) blend = (ink2[0] - 0.2) / 0.4;
         }
       }
-      const rc = Math.sqrt(ink[1] * ink[1] + ink[2] * ink[2]);
-      const f = rc / Math.max(raw, 0.08);                   // chroma of the mark itself, un-mixed from its coverage
-      const sat = f < SAT_REF ? f / SAT_REF : 1;
-      const yo = 255 - a * (255 - vivid * sat);
-      if (mono) { const q = jround(yo); px[i] = px[i + 1] = px[i + 2] = o0 = o1 = o2 = monoLut ? monoLut[q] : q; continue; }
-      let k = rc > 1e-3 ? (a * Math.min(f * 1.1, 120)) / rc : 0; // chroma scale along the mark's own hue
-      let cu = ink[1] * k, cv = ink[2] * k;
-      // keep inside sRGB: shrink chroma (same hue, same luma) until every channel fits
-      const dr = 1.403 * cv, dg = -0.344 * cu - 0.714 * cv, db = 1.773 * cu;
-      let s = 1;
-      if (yo + dr > 255) s = (255 - yo) / dr; else if (yo + dr < 0) s = -yo / dr;
-      if (yo + dg > 255) s = Math.min(s, (255 - yo) / dg); else if (yo + dg < 0) s = Math.min(s, -yo / dg);
-      if (yo + db > 255) s = Math.min(s, (255 - yo) / db); else if (yo + db < 0) s = Math.min(s, -yo / db);
-      px[i] = o0 = jround(yo + dr * s); px[i + 1] = o1 = jround(yo + dg * s); px[i + 2] = o2 = jround(yo + db * s);
+      markColour(raw, a, ink[1], ink[2], vivid, mono, out3);
+      if (blend >= 0) {
+        // the tint the fill itself prints as (cached per fill cell)
+        let t = tints.get(fi);
+        if (!t) {
+          const fy = fill[fi], fu = fill[fi + 1], fv = fill[fi + 2];
+          inkOf(fy + 1.403 * fv, fy - 0.344 * fu - 0.714 * fv, fy + 1.773 * fu, bg[0], bg[1], bg[2], ink2);
+          t = new Float32Array(3);
+          markColour(ink2[0], FILL_A, ink2[1], ink2[2], vivid, mono, t);
+          tints.set(fi, t);
+        }
+        for (let c = 0; c < 3; c++) out3[c] = t[c] + (out3[c] - t[c]) * blend;
+      }
+      if (mono && monoLut) out3[0] = out3[1] = out3[2] = monoLut[jround(out3[0])];
+      px[i] = o0 = jround(out3[0]); px[i + 1] = o1 = jround(out3[1]); px[i + 2] = o2 = jround(out3[2]);
     }
   }
 }
 
+/**
+ * The printed colour of a mark: raw = its ink against the slide, a = the strength it prints at (0..1),
+ * (cu0, cv0) = its own chroma. Vivid marks keep their hue at a print-readable luma; mono gives grey. -> out
+ */
+function markColour(raw, a, cu0, cv0, vivid, mono, out) {
+  const rc = Math.sqrt(cu0 * cu0 + cv0 * cv0);
+  const f = rc / Math.max(raw, 0.08);                   // chroma of the mark itself, un-mixed from its coverage
+  const sat = f < SAT_REF ? f / SAT_REF : 1;
+  const yo = 255 - a * (255 - vivid * sat);
+  if (mono) { out[0] = out[1] = out[2] = yo; return; }
+  const k = rc > 1e-3 ? (a * Math.min(f * 1.1, 120)) / rc : 0; // chroma scale along the mark's own hue
+  const cu = cu0 * k, cv = cv0 * k;
+  // keep inside sRGB: shrink chroma (same hue, same luma) until every channel fits
+  const dr = 1.403 * cv, dg = -0.344 * cu - 0.714 * cv, db = 1.773 * cu;
+  let s = 1;
+  if (yo + dr > 255) s = (255 - yo) / dr; else if (yo + dr < 0) s = -yo / dr;
+  if (yo + dg > 255) s = Math.min(s, (255 - yo) / dg); else if (yo + dg < 0) s = Math.min(s, -yo / dg);
+  if (yo + db > 255) s = Math.min(s, (255 - yo) / db); else if (yo + db < 0) s = Math.min(s, -yo / db);
+  out[0] = yo + dr * s; out[1] = yo + dg * s; out[2] = yo + db * s;
+}
+
+/** Bilinear enlargement to width W (for a page rendered smaller than the keep-mask size). */
+function enlargedCopy(px, w, h, W) {
+  const H = Math.max(1, Math.round((W * h) / w)), out = new Uint8ClampedArray(W * H * 4);
+  const sx = w / W, sy = h / H;
+  const x0 = new Int32Array(W), x1 = new Int32Array(W), fx = new Float32Array(W);
+  for (let X = 0; X < W; X++) {
+    const u = Math.max(0, (X + 0.5) * sx - 0.5), i = Math.min(w - 1, Math.floor(u));
+    x0[X] = i * 4; x1[X] = Math.min(w - 1, i + 1) * 4; fx[X] = u - i;
+  }
+  for (let Y = 0; Y < H; Y++) {
+    const v = Math.max(0, (Y + 0.5) * sy - 0.5), j = Math.min(h - 1, Math.floor(v)), fy = v - j;
+    const r0 = j * w * 4, r1 = Math.min(h - 1, j + 1) * w * 4;
+    for (let X = 0, o = Y * W * 4; X < W; X++, o += 4) {
+      const a = r0 + x0[X], b = r0 + x1[X], c = r1 + x0[X], d = r1 + x1[X], f = fx[X];
+      for (let ch = 0; ch < 3; ch++) {
+        const top = px[a + ch] + (px[b + ch] - px[a + ch]) * f, bot = px[c + ch] + (px[d + ch] - px[c + ch]) * f;
+        out[o + ch] = top + (bot - top) * fy;
+      }
+      out[o + 3] = 255;
+    }
+  }
+  return { px: out, w: W, h: H };
+}
+
 // ------------------------------------------------------------------ keep diagrams (dark pages)
+/** Width the keep mask is worked out at, so a page keeps the same parts in the preview and in every export size. */
+const KEEP_W = 1100;
+
+/** keepMask at KEEP_W: the page is resized for the analysis and the mask scaled back to the page. */
+function keepMaskAt(px, w, h, model, imageBoxes) {
+  if (Math.abs(w - KEEP_W) <= KEEP_W * 0.05) return keepMask(px, w, h, model, imageBoxes);
+  const c = w > KEEP_W ? analysisCopy(px, w, h, KEEP_W) : enlargedCopy(px, w, h, KEEP_W);
+  const sx = c.w / w, sy = c.h / h;
+  // the page's model, its cells measured in the copy's pixels (the grid itself does not depend on size)
+  const m = { ...model, cw: model.cw * sx, ch: model.ch * sy };
+  const boxes = (imageBoxes || []).map((b) => ({ ...b, x0: b.x0 * sx, y0: b.y0 * sy, x1: b.x1 * sx, y1: b.y1 * sy }));
+  const k = keepMask(c.px, c.w, c.h, m, boxes);
+  if (!k) return null;
+  const out = new Uint8Array(w * h), col = new Int32Array(w);
+  for (let x = 0; x < w; x++) col[x] = Math.min(c.w - 1, Math.floor((x + 0.5) * sx));
+  for (let y = 0; y < h; y++) {
+    const r = Math.min(c.h - 1, Math.floor((y + 0.5) * sy)) * c.w;
+    for (let x = 0, j = y * w; x < w; x++, j++) out[j] = k[r + col[x]];
+  }
+  return out;
+}
+
 /** Fill holes: everything inside a box that its border cannot reach through un-kept pixels is kept. */
-function fillHoles(mask, w, x0, y0, x1, y1) {
+function fillHoles(mask, w, x0, y0, x1, y1, edge = null) {
   const bw = x1 - x0, bh = y1 - y0, seen = new Uint8Array(bw * bh), queue = new Int32Array(bw * bh);
   let head = 0, tail = 0;
   const push = (x, y) => { const k = y * bw + x; if (!seen[k] && !mask[(y0 + y) * w + x0 + x]) { seen[k] = 1; queue[tail++] = k; } };
-  for (let x = 0; x < bw; x++) { push(x, 0); push(x, bh - 1); }
-  for (let y = 0; y < bh; y++) { push(0, y); push(bw - 1, y); }
-  while (head < tail) {
-    const k = queue[head++], x = k % bw, y = (k - x) / bw;
-    if (x > 0) push(x - 1, y); if (x + 1 < bw) push(x + 1, y);
-    if (y > 0) push(x, y - 1); if (y + 1 < bh) push(x, y + 1);
+  // edge ({ h, dv }), for a detected picture: the page's own edges are not a way out, so a dark part
+  // cut by the edge of the slide (a dark shirt at the bottom) is the picture's. Each part not reached from
+  // inside the page is then judged by its colour (dv: distance from the slide's background per box pixel):
+  // a dark part of the picture differs from it; a part in the slide's own colour is the slide seen through the picture
+  // (a gap between its parts) unless it is thin (an outline drawn in the background colour) and enclosed
+  const L = edge && x0 === 0, R = edge && x1 === w, T = edge && y0 === 0, B = edge && y1 === edge.h;
+  // a detected picture: first the way out keeps 2 px off everything kept (a small gap in an outline, a dark
+  // hair strand touching it, does not let the outside in), then it spreads into whatever has the slide's colour
+  let ok = null;
+  if (edge) {
+    const near = new Uint8Array(bw * bh);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      if (!mask[(y0 + y) * w + x0 + x]) continue;
+      for (let dy = -2; dy <= 2; dy++) { const yy = y + dy; if (yy < 0 || yy >= bh) continue; for (let dx = -2; dx <= 2; dx++) { const xx = x + dx; if (xx >= 0 && xx < bw) near[yy * bw + xx] = 1; } }
+    }
+    ok = near;
+  }
+  const push1 = ok ? (x, y) => { const k = y * bw + x; if (!ok[k]) push(x, y); } : push;
+  for (let x = 0; x < bw; x++) { if (!T) push1(x, 0); if (!B) push1(x, bh - 1); }
+  for (let y = 0; y < bh; y++) { if (!L) push1(0, y); if (!R) push1(bw - 1, y); }
+  const flood = (step) => {
+    while (head < tail) {
+      const k = queue[head++], x = k % bw, y = (k - x) / bw;
+      if (x > 0) step(x - 1, y); if (x + 1 < bw) step(x + 1, y);
+      if (y > 0) step(x, y - 1); if (y + 1 < bh) step(x, y + 1);
+    }
+  };
+  flood(push1);
+  if (edge) {
+    // phase 2: from everything reached, on through pixels in the slide's own colour
+    head = 0; tail = 0;
+    for (let k = 0; k < bw * bh; k++) if (seen[k]) queue[tail++] = k;
+    flood((x, y) => { const k = y * bw + x; if (edge.dv[k] < 12) push(x, y); });
+  }
+  if (edge) {
+    const onEdge = (x, y) => (L && x === 0) || (R && x === bw - 1) || (T && y === 0) || (B && y === bh - 1);
+    const free = (k) => !seen[k] && !mask[(y0 + ((k / bw) | 0)) * w + x0 + (k % bw)];
+    const part = new Uint8Array(bw * bh), list = new Int32Array(bw * bh);
+    const thin = Math.max(3, w / 400); // area / perimeter: about half the width of a stroke
+    for (let s0 = 0; s0 < bw * bh; s0++) {
+      if (part[s0] || !free(s0)) continue;
+      let n = 0, sum = 0, perim = 0, touches = false, outside = false;
+      list[n++] = s0; part[s0] = 1;
+      for (let q = 0; q < n; q++) {
+        const k = list[q], kx = k % bw, ky = (k - kx) / bw;
+        sum += edge.dv[k];
+        if (onEdge(kx, ky)) touches = true;
+        let border = false;
+        for (let e = 0; e < 4; e++) {
+          const d = e === 0 ? (kx > 0 ? k - 1 : -1) : e === 1 ? (kx + 1 < bw ? k + 1 : -1) : e === 2 ? (ky > 0 ? k - bw : -1) : ky + 1 < bh ? k + bw : -1;
+          if (d < 0 || part[d]) continue;
+          if (free(d)) { part[d] = 1; list[n++] = d; } else { border = true; if (seen[d]) outside = true; }
+        }
+        if (border) perim++;
+      }
+      // not the slide's colour: a dark part of the picture; through the page edge only a part of it (a shirt
+      // cut by the slide's edge), not a fifth of its box (the slide's own textured background)
+      // a speck beside the outside (a grid line meeting the picture's edge) is the slide's
+      const speck = outside && n < 64 * (w / 1400) * (w / 1400);
+      if (!speck && sum / n >= (touches ? 14 : 8) && (!touches || n < bw * bh * 0.2)) continue;
+      if (touches || n / Math.max(1, perim) > thin) for (let q = 0; q < n; q++) seen[list[q]] = 1;
+    }
   }
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (!seen[y * bw + x]) mask[(y0 + y) * w + x0 + x] = 1;
 }
@@ -531,22 +771,37 @@ function keepPicture(px, w, h, model, box, mask, detected = false, floor = 0.08)
   // a detected picture also takes its near-black parts (dark hair, a beard, a dark shirt): faint, but
   // solid; the opening below removes the thin grid lines and specks this lower threshold lets in
   const minInk = detected ? floor : 0.15;
+  // per pixel of the box: lv = ink x 255, dv = distance from the slide's background colour (dark hair on a
+  // red slide has no ink, but differs), on = the pixel counts as part of the picture. A widened box reuses
+  // what the box before it measured
+  let prev = null;
   for (let round = 0; ; round++) {
     const bw = x1 - x0, bh = y1 - y0;
     let kept = 0, sumY = 0;
-    const local = new Uint8Array(bw * bh);
+    const local = new Uint8Array(bw * bh), lv = new Uint8Array(bw * bh), dv = new Uint8Array(bw * bh), yv = new Uint8Array(bw * bh);
     for (let y = y0; y < y1; y++) {
       S.row(y);
+      const inPrev = prev && y >= prev.y0 && y < prev.y1;
       for (let x = x0; x < x1; x++) {
-        const i = (y * w + x) * 4;
+        const k = (y - y0) * bw + x - x0;
+        if (inPrev && x >= prev.x0 && x < prev.x1) {
+          const q = (y - prev.y0) * (prev.x1 - prev.x0) + x - prev.x0;
+          lv[k] = prev.lv[q]; dv[k] = prev.dv[q]; yv[k] = prev.yv[q];
+          if (prev.on[q]) { local[k] = 1; kept++; sumY += yv[k]; }
+          continue;
+        }
+        const i = (y * w + x) * 4, yy = toY(px[i], px[i + 1], px[i + 2]);
         S.at(x, bg);
         inkOf(px[i], px[i + 1], px[i + 2], bg[0], bg[1], bg[2], ink);
+        lv[k] = Math.round(ink[0] * 255);
+        dv[k] = Math.min(255, Math.abs(yy - bg[0]) + Math.hypot(CB * (px[i + 2] - yy) - bg[1], CR * (px[i] - yy) - bg[2]));
+        yv[k] = yy;
         if (ink[0] <= minInk) continue;
-        const yy = toY(px[i], px[i + 1], px[i + 2]);
         if (ink[0] < 0.15 && yy < bg[0] + 4) continue; // faint and not lighter than the slide: a shadow, not a dark part
-        local[(y - y0) * bw + x - x0] = 1; kept++; sumY += yy;
+        local[k] = 1; kept++; sumY += yy;
       }
     }
+    const on = local.slice();
     // a dark picture (a screenshot of a dark slide) is better inverted than kept
     if (!kept || sumY / kept < 70) return false;
     // an opaque picture (its own edges differ from the slide) is kept whole, dark areas included
@@ -569,19 +824,21 @@ function keepPicture(px, w, h, model, box, mask, detected = false, floor = 0.08)
       const gx = Math.round(bw * 0.15) + 8, gy = Math.round(bh * 0.15) + 8;
       const nx0 = touch.l ? Math.max(0, x0 - gx) : x0, ny0 = touch.t ? Math.max(0, y0 - gy) : y0;
       const nx1 = touch.r ? Math.min(w, x1 + gx) : x1, ny1 = touch.b ? Math.min(h, y1 + gy) : y1;
-      if (nx0 !== x0 || ny0 !== y0 || nx1 !== x1 || ny1 !== y1) { x0 = nx0; y0 = ny0; x1 = nx1; y1 = ny1; continue; }
+      if (nx0 !== x0 || ny0 !== y0 || nx1 !== x1 || ny1 !== y1) { prev = { x0, y0, x1, y1, lv, dv, yv, on }; x0 = nx0; y0 = ny0; x1 = nx1; y1 = ny1; continue; }
     }
     // then the kept shapes grow 2 px to take their anti-aliased edges along, plus the holes their own
-    // dark parts leave
+    // dark parts leave; never onto the slide's own background (kept as it is, a dark slide's background
+    // would print a dark rim around every picture)
+    const rim = Math.max(2, Math.round(minInk * 255 * 0.5));
     for (let pass = 0; pass < 2; pass++) {
       const prev = local.slice();
       for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
         const k = y * bw + x;
-        if (!prev[k] && ((x > 0 && prev[k - 1]) || (x + 1 < bw && prev[k + 1]) || (y > 0 && prev[k - bw]) || (y + 1 < bh && prev[k + bw]))) local[k] = 1;
+        if (!prev[k] && lv[k] >= rim && ((x > 0 && prev[k - 1]) || (x + 1 < bw && prev[k + 1]) || (y > 0 && prev[k - bw]) || (y + 1 < bh && prev[k + bw]))) local[k] = 1;
       }
     }
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (local[(y - y0) * bw + x - x0]) mask[y * w + x] = 1;
-    fillHoles(mask, w, x0, y0, x1, y1);
+    fillHoles(mask, w, x0, y0, x1, y1, detected ? { h, dv } : null);
     return true;
   }
 }
@@ -596,14 +853,17 @@ function keepPicture(px, w, h, model, box, mask, detected = false, floor = 0.08)
 export function findPictureRegions(px, w, h, model) {
   const { gw, gh, cw, ch } = model;
   const S = bgSampler(model, w), bg = new Float32Array(3), ink = new Float64Array(3);
-  // 1. ink on a sample grid (about 1000 samples across)
-  const d = Math.max(1, Math.round(w / 1000)), sw = Math.ceil(w / d), sh = Math.ceil(h / d);
+  // 1. ink on a sample grid (the analysis copy's own pixels, at most 1000 across)
+  const sw = Math.min(1000, w), sh = Math.max(1, Math.round((sw * h) / w)), d = w / sw;
+  const colX = new Int32Array(sw), rowY = new Int32Array(sh);
+  for (let sx = 0; sx < sw; sx++) colX[sx] = Math.min(w - 1, Math.floor((sx + 0.5) * d));
+  for (let sy = 0; sy < sh; sy++) rowY[sy] = Math.min(h - 1, Math.floor((sy + 0.5) * (h / sh)));
   const strongS = new Uint8Array(sw * sh), aS = new Uint8Array(sw * sh);
   for (let sy = 0; sy < sh; sy++) {
-    const y = sy * d;
+    const y = rowY[sy];
     S.row(y);
     for (let sx = 0; sx < sw; sx++) {
-      const x = sx * d, i = (y * w + x) * 4;
+      const x = colX[sx], i = (y * w + x) * 4;
       S.at(x, bg);
       inkOf(px[i], px[i + 1], px[i + 2], bg[0], bg[1], bg[2], ink);
       aS[sy * sw + sx] = Math.round(ink[0] * 255);
@@ -612,17 +872,20 @@ export function findPictureRegions(px, w, h, model) {
   }
   // 2. core = samples whose whole (2r+1)^2 neighbourhood has ink: thin strokes (text, lines, anti-aliased
   //    edges) vanish, the bodies of pictures and of very bold headings remain
-  const r = Math.max(2, Math.round(sw / 250)), iw = sw + 1, integ = new Int32Array(iw * (sh + 1));
+  const r = Math.max(2, Math.round(sw * 0.0045)), iw = sw + 1, integ = new Int32Array(iw * (sh + 1));
   for (let y = 0; y < sh; y++) { let run = 0; for (let x = 0; x < sw; x++) { run += strongS[y * sw + x]; integ[(y + 1) * iw + x + 1] = integ[y * iw + x + 1] + run; } }
   const full = (2 * r + 1) * (2 * r + 1);
+  // thick = a solid body wider than any text stroke (the fills of a flat drawing: 2% of the page wide)
+  const R2 = Math.round(sw / 100), full2 = (2 * R2 + 1) * (2 * R2 + 1);
   // 3. per grid cell: core share, and how the core is shaded
   const n = gw * gh, cnt = new Uint32Array(n), core = new Uint32Array(n), colour = new Uint32Array(n);
   const dir = new Float32Array(n * 3), lev = new Uint16Array(n * 16);
+  const thick = new Uint32Array(n), hueN = new Uint32Array(n), hueC = new Float32Array(n), hueS = new Float32Array(n); // hue of coloured solid samples
   for (let sy = 0; sy < sh; sy++) {
-    const y = sy * d, gy = Math.min(gh - 1, Math.floor(y / ch));
+    const y = rowY[sy], gy = Math.min(gh - 1, Math.floor(y / ch));
     S.row(y);
     for (let sx = 0; sx < sw; sx++) {
-      const x = sx * d, c = gy * gw + Math.min(gw - 1, Math.floor(x / cw));
+      const x = colX[sx], c = gy * gw + Math.min(gw - 1, Math.floor(x / cw));
       cnt[c]++;
       if (!strongS[sy * sw + sx] || sx < r || sy < r || sx + r >= sw || sy + r >= sh) continue;
       const x0 = sx - r, y0 = sy - r, x1 = sx + r + 1, y1 = sy + r + 1;
@@ -632,6 +895,14 @@ export function findPictureRegions(px, w, h, model) {
       S.at(x, bg);
       const l = toY(px[i], px[i + 1], px[i + 2]), u = CB * (px[i + 2] - l), v = CR * (px[i] - l);
       if (u * u + v * v > 30 * 30) colour[c]++;
+      // the hue of solid samples, coloured relative to their brightness (a dark green fill has little chroma
+      // in absolute terms)
+      const cc = u * u + v * v;
+      if (cc > 15 * 15 && cc > 0.09 * l * l) { const m = Math.sqrt(cc); hueN[c]++; hueC[c] += u / m; hueS[c] += v / m; }
+      if (sx >= R2 && sy >= R2 && sx + R2 < sw && sy + R2 < sh) {
+        const a0 = sx - R2, b0 = sy - R2, a1 = sx + R2 + 1, b1 = sy + R2 + 1;
+        if (integ[b1 * iw + a1] - integ[b0 * iw + a1] - integ[b1 * iw + a0] + integ[b0 * iw + a0] === full2) thick[c]++;
+      }
       const dr = px[i] - (bg[0] + 1.403 * bg[2]), dg = px[i + 1] - (bg[0] - 0.344 * bg[1] - 0.714 * bg[2]), db = px[i + 2] - (bg[0] + 1.773 * bg[1]);
       const m = Math.sqrt(dr * dr + dg * dg + db * db) || 1;
       dir[c * 3] += dr / m; dir[c * 3 + 1] += dg / m; dir[c * 3 + 2] += db / m;
@@ -639,7 +910,8 @@ export function findPictureRegions(px, w, h, model) {
     }
   }
   // 2 = seed: a solid, shaded body (colours spread in several directions, or no dominant brightness:
-  //     a bold one-colour heading is solid but flat). 1 = any solid body a picture may extend into.
+  //     a bold one-colour heading is solid but flat). 3 = a thick flat body (a fill of a drawing), a seed only
+  //     when its picture has thick bodies of more than one hue. 1 = any solid body a picture may extend into.
   const pic = new Uint8Array(n);
   for (let c = 0; c < n; c++) {
     if (!cnt[c] || core[c] < cnt[c] * 0.05) continue;
@@ -648,17 +920,24 @@ export function findPictureRegions(px, w, h, model) {
     let peak = 0;
     for (let k = 0; k < 16; k++) peak = Math.max(peak, lev[c * 16 + k] + (k ? lev[c * 16 + k - 1] : 0) + (k < 15 ? lev[c * 16 + k + 1] : 0));
     const shaded = R < 0.93 || peak < core[c] * 0.6;
-    pic[c] = shaded && core[c] >= cnt[c] * 0.3 ? 2 : 1;
+    pic[c] = shaded && core[c] >= cnt[c] * 0.3 ? 2 : thick[c] >= cnt[c] * 0.25 ? 3 : 1;
   }
+  // a flat drawing (an orange cell with a green inside, a two-colour diagram): thick bodies, and solid parts
+  // of at least two clearly different hues. A bold heading has no thick body, a banner or a band has one hue
+  // hue spread: the length of the mean hue direction (1 = one hue, about 0.95 for one shaded hue; an orange
+  // and yellow cell with a green inside is about 0.88)
+  let hN = 0, hC = 0, hS = 0;
+  const manyHues = () => hN >= sw * sh * 0.0007 && Math.hypot(hC, hS) / hN < 0.93;
   const seen = new Uint8Array(gw * gh), boxes = [];
   for (let s = 0; s < gw * gh; s++) {
-    if (pic[s] !== 2 || seen[s]) continue;
+    if (pic[s] < 2 || seen[s]) continue;
     const stack = [s];
     seen[s] = 1;
-    let count = 0, seeds = 0, mnx = gw, mxx = 0, mny = gh, mxy = 0;
+    hN = hC = hS = 0;
+    let count = 0, seeds = 0, flat = 0, mnx = gw, mxx = 0, mny = gh, mxy = 0;
     while (stack.length) {
       const k = stack.pop(), x = k % gw, y = (k - x) / gw;
-      count++; if (pic[k] === 2) seeds++;
+      count++; if (pic[k] === 2) seeds++; else if (pic[k] === 3) flat++;
       if (x < mnx) mnx = x; if (x > mxx) mxx = x; if (y < mny) mny = y; if (y > mxy) mxy = y;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const nx = x + dx, ny = y + dy;
@@ -668,8 +947,14 @@ export function findPictureRegions(px, w, h, model) {
       }
     }
     const bw = mxx - mnx + 1, bh = mxy - mny + 1;
-    if (bw < 5 || bh < 5 || count < 14 || seeds < 4 || bw * bh > gw * gh * 0.7) continue;
-    boxes.push({ x0: (mnx - 1) * cw, y0: (mny - 1) * ch, x1: (mxx + 2) * cw, y1: (mxy + 2) * ch });
+    // hues over the whole box: a dark fill inside a drawing (green inside an orange cell) is measured as a
+    // coloured fill of the slide, not as part of the blob, but it is part of the drawing
+    for (let y = mny; y <= mxy; y++) for (let x = mnx; x <= mxx; x++) { const k = y * gw + x; hN += hueN[k]; hC += hueC[k]; hS += hueS[k]; }
+    if (bw < 5 || bh < 5 || count < 14 || bw * bh > gw * gh * 0.7) continue;
+    if (seeds < 4 && !(seeds + flat >= 4 && manyHues())) continue;
+    // two cells of margin: a picture's dark edge (hair above a face) carries no ink of its own, so its cells
+    // were not counted
+    boxes.push({ x0: (mnx - 2) * cw, y0: (mny - 2) * ch, x1: (mxx + 3) * cw, y1: (mxy + 3) * ch });
   }
   return boxes;
 }
@@ -710,7 +995,11 @@ function keepMask(px, w, h, model, imageBoxes) {
     // a full-page image is the slide itself (a scan, an exported deck), not a picture on it
     if (bw > 0 && bh > 0 && bw * bh < area * 0.8 && bw * bh > area * 0.004) boxes.push(b);
   }
-  const found = findPictureRegions(px, w, h, model);
+  // pictures are looked for on the analysis copy (same result at any render size), then scaled up
+  const sm = model.small;
+  const found = sm
+    ? findPictureRegions(sm.px, sm.w, sm.h, { ...model, cw: sm.cw, ch: sm.ch }).map((b) => ({ x0: (b.x0 * w) / sm.w, y0: (b.y0 * h) / sm.h, x1: (b.x1 * w) / sm.w, y1: (b.y1 * h) / sm.h }))
+    : findPictureRegions(px, w, h, model);
   for (const b of found) boxes.push({ ...b, detected: true });
   const minInk = found.length ? pictureInkFloor(px, w, h, model, found) : 0.08;
   for (const b of boxes) keepPicture(px, w, h, model, b, mask, !!b.detected, minInk);
@@ -729,14 +1018,82 @@ function bwPrep(px, from, to) {
 }
 
 /**
+ * The anti-aliased edge of a kept picture is a mix of the picture and the dark slide: kept as it is, it
+ * prints as a dark outline. Edge pixels are re-mixed onto white paper
+ * instead: p + (1 - coverage) x (white - slide), the coverage being the pixel's ink against the strongest ink
+ * kept next to it. Edge = kept and within 5 px of the slide (an upscaled picture has a soft edge; a light box's kept
+ * area can start a few px out on the slide). Writes into orig.
+ */
+function paperEdges(orig, keep, w, h, model) {
+  // R: how deep the edge is (a light box's kept area can start a few px out on the dark slide);
+  // T: how far around an edge pixel the picture's own ink is looked for
+  const R = 5, T = 3, n = w * h;
+  // near: within R px of an unkept pixel (separable square dilation)
+  const rowN = new Uint8Array(n), near = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    let last = -1e9;
+    for (let x = 0, j = y * w; x < w; x++, j++) { if (!keep[j]) last = x; if (x - last <= R) rowN[j] = 1; }
+    last = 1e9;
+    for (let x = w - 1, j = y * w + w - 1; x >= 0; x--, j--) { if (!keep[j]) last = x; if (last - x <= R) rowN[j] = 1; }
+  }
+  for (let x = 0; x < w; x++) {
+    let last = -1e9;
+    for (let y = 0; y < h; y++) { const j = y * w + x; if (rowN[j]) last = y; if (y - last <= R) near[j] = 1; }
+    last = 1e9;
+    for (let y = h - 1; y >= 0; y--) { const j = y * w + x; if (rowN[j]) last = y; if (last - y <= R) near[j] = 1; }
+  }
+  const S = bgSampler(model, w), bg = new Float32Array(3), ink = new Float64Array(3);
+  // ink of the kept pixels in the edge band (2R px deep), 0..255
+  const lv = new Uint8Array(n), band = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    S.row(y);
+    for (let x = 0, j = y * w; x < w; x++, j++) {
+      if (!keep[j]) continue;
+      let inBand = near[j];
+      if (!inBand) for (let d = 1; d <= T && !inBand; d++) inBand = (x - d >= 0 && near[j - d]) || (x + d < w && near[j + d]) || (y - d >= 0 && near[j - d * w]) || (y + d < h && near[j + d * w]);
+      if (!inBand) continue;
+      band[j] = 1;
+      const i = j * 4;
+      S.at(x, bg);
+      inkOf(orig[i], orig[i + 1], orig[i + 2], bg[0], bg[1], bg[2], ink);
+      lv[j] = Math.round(ink[0] * 255);
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    S.row(y);
+    for (let x = 0, j = y * w; x < w; x++, j++) {
+      if (!keep[j] || !near[j]) continue;
+      let top = 0;
+      for (let dy = -T; dy <= T; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -T; dx <= T; dx++) {
+          const xx = x + dx, k = yy * w + xx;
+          if (xx >= 0 && xx < w && keep[k] && band[k] && lv[k] > top) top = lv[k];
+        }
+      }
+      if (top < 13) continue; // a dark part of a picture at its edge: no ink to measure coverage by
+      const cover = Math.min(1, lv[j] / top);
+      if (cover >= 0.98) continue;
+      S.at(x, bg);
+      const k = 1 - cover, i = j * 4;
+      orig[i] = Math.min(255, orig[i] + k * (255 - (bg[0] + 1.403 * bg[2])));
+      orig[i + 1] = Math.min(255, orig[i + 1] + k * (255 - (bg[0] - 0.344 * bg[1] - 0.714 * bg[2])));
+      orig[i + 2] = Math.min(255, orig[i + 2] + k * (255 - (bg[0] + 1.773 * bg[1])));
+    }
+  }
+}
+
+/**
  * Smart Invert on a dark page (any colour, gradients and vignettes included), then the style.
  * Returns false when the page's background is not dark after all, so the caller uses the plain invert.
  */
 function invertDarkPage(px, w, h, { gray, thr, post, preserve, windowSize, imageBoxes }) {
   const model = backgroundModel(px, w, h);
   if (!model || model.meanY > 110) return false;
-  const keep = preserve ? keepMask(px, w, h, model, imageBoxes) : null;
+  const keep = preserve ? keepMaskAt(px, w, h, model, imageBoxes) : null;
   const orig = keep ? px.slice() : null;
+  if (keep) paperEdges(orig, keep, w, h, model);
   const keptRamp = thr ? rampLut(185, 230) : null;
   inkMap(px, w, h, model, post || thr, gray, thr ? rampLut(150, 200) : null); // B&W: light tints straight to paper white
   if (keep) {
@@ -751,11 +1108,22 @@ function invertDarkPage(px, w, h, { gray, thr, post, preserve, windowSize, image
       }
     }
   }
-  if (thr) bwThreshold(px, w, h, windowSize); // kept pictures are already plain grey (above)
+  // kept pictures are already plain grey (above). The adaptive threshold draws only edges, so a dark area of a
+  // picture (hair, a dark shirt, a black frame) would come out hollow: those print solid, as they look
+  let dark = null;
+  if (thr && keep) {
+    dark = new Uint8Array(w * h);
+    // near-black only (every channel dark): deep reds and blues are colours, drawn by their edges like the rest
+    for (let j = 0, i = 0; j < w * h; j++, i += 4) if (keep[j] && Math.max(orig[i], orig[i + 1], orig[i + 2]) < BW_SOLID) dark[j] = 1;
+  }
+  if (thr) bwThreshold(px, w, h, windowSize);
+  if (dark) for (let j = 0, i = 0; j < w * h; j++, i += 4) if (dark[j]) px[i] = px[i + 1] = px[i + 2] = 0;
   return true;
 }
 
 // ------------------------------------------------------------------ black & white
+/** B&W: brightest channel (0..255) below which a kept picture's area prints solid black instead of as an outline. */
+const BW_SOLID = 84;
 /** Adaptive threshold: a pixel turns black when it is darker than its neighbourhood mean by `offset`. */
 export function bwThreshold(px, w, h, windowSize = 34, offset = 10) {
   const n = w * h;
