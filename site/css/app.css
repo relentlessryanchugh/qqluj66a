@@ -411,3 +411,11 @@ figure.cmp { margin: 0; text-align: center; }
   .orient-seg button { width: 44px; min-height: 44px; }
   .pages-panel { max-height: 440px; } /* room for the bigger file chips and two rows of pages */
 }
+
+/* sheets saved card (after export) */
+.saved-card { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.saved-stats { display: flex; gap: 16px; margin: 0; flex: 1 1 auto; }
+.saved-stats div { display: flex; flex-direction: column-reverse; }
+.saved-stats dt { font-size: 11.5px; color: var(--muted); }
+.saved-stats dd { margin: 0; font: 700 22px/1.1 "Space Grotesk", system-ui, sans-serif; color: var(--ink); }
+.saved-stats .saved-main dd { color: var(--accent-ink); }

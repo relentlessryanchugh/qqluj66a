@@ -1,5 +1,5 @@
 // Crop PDF: drag a crop box (same margins on every page) or auto-trim each page's empty border.
-import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, displaySize, displayToUser, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, rotationOf, setupIntake, showError, showFor, showWorkspace, visibleBox } from "./kit.js?v=dd91585d53";
+import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, displaySize, displayToUser, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, rotationOf, setupIntake, showError, showFor, showWorkspace, visibleBox } from "./kit.js?v=5c0d8bd4d3";
 
 const MM = 2.83464567;
 let src = null, cur = 0, drawn = -1;

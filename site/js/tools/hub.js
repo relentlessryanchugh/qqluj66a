@@ -1,4 +1,5 @@
 // /tools/ hub: category chips + search (press / to focus).
+import { registerServiceWorker } from "../pwa.js?v=5c0d8bd4d3";
 const chips = [...document.querySelectorAll("#chips button")];
 const q = document.getElementById("q");
 const cards = [...document.querySelectorAll("#grid .tool-card")];
@@ -31,3 +32,5 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/" && document.activeElement !== q) { e.preventDefault(); q.focus(); }
 });
 apply();
+
+registerServiceWorker(); // every tool works offline once the site has been opened

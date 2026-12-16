@@ -1,4 +1,5 @@
 // Lightweight DOM helpers shared by every tool page (no PDF code).
+import { registerServiceWorker } from "../pwa.js?v=5c0d8bd4d3";
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -106,3 +107,4 @@ export function moveItem(arr, from, to) {
   return arr;
 }
 
+registerServiceWorker(); // every tool works offline once the site has been opened

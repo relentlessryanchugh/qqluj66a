@@ -43,3 +43,6 @@ const rewrite = (f, re) => {
 for (const f of code.filter((f) => f.endsWith(".js"))) rewrite(f, JS_REF);
 for (const f of pages) rewrite(f, HTML_REF);
 console.log(`asset version ${v}: updated ${changed} files`);
+
+// the service worker lists these exact URLs, and its version follows every file
+await import("./build-sw.mjs");

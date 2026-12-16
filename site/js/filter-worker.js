@@ -1,4 +1,4 @@
-import { processPage } from "./filters.js?v=dd91585d53";
+import { processPage } from "./filters.js?v=5c0d8bd4d3";
 
 self.onmessage = (event) => {
   const { id, buffer, width, height, msg } = event.data;

@@ -1,8 +1,10 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=dd91585d53";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=dd91585d53";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=dd91585d53";
-import { INK_WINDOW } from "./filters.js?v=dd91585d53";
-import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=dd91585d53";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=5c0d8bd4d3";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=5c0d8bd4d3";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=5c0d8bd4d3";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=5c0d8bd4d3";
+import { track } from "./analytics.js?v=5c0d8bd4d3";
+import { INK_WINDOW } from "./filters.js?v=5c0d8bd4d3";
+import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=5c0d8bd4d3";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 /** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */
@@ -192,6 +194,7 @@ async function addFiles(fileList) {
   showLoadError("");
   document.body.style.cursor = "progress";
   const failures = [];
+  const pagesBefore = state.pages.length;
   for (const file of files) {
     try {
       const src = isPdf(file) ? await openPdf(file) : await openImage(file);
@@ -206,6 +209,9 @@ async function addFiles(fileList) {
   }
   document.body.style.cursor = "";
   if (failures.length) showLoadError(failures.join(" · "));
+  // counts only: never names or contents
+  track("upload", { files: files.length, pdfs: files.filter(isPdf).length, images: files.filter((f) => !isPdf(f)).length, pages: state.pages.length - pagesBefore, failed: failures.length });
+  if (failures.length) track("error", { stage: "open", count: failures.length });
   if (state.pages.length) enterWorkspace();
 }
 
@@ -740,6 +746,7 @@ function bindControls() {
   bindLayoutModes();
 
   $("#export-btn").onclick = doExport;
+  $("#share-btn").onclick = shareSaved;
   $("#cancel-btn").onclick = () => exportAbort?.abort();
 
   window.addEventListener("keydown", (e) => {
@@ -1907,6 +1914,80 @@ function bindSetups() {
   addEventListener("storage", (e) => { if (e.key === SETUP_KEY) { setups = loadSetups(); renderSetups(); } });
 }
 
+// ------------------------------------------------------------------ sheets saved card and Share
+// Real counts only: pages that went in (slides, photos, screenshots; not note pages), sheets that came out, and
+// the difference. No ink or toner estimates.
+let savedShare = null;
+function showSavedCard(pagesIn, sheetsOut) {
+  const saved = Math.max(0, pagesIn - sheetsOut);
+  $("#saved-in").textContent = String(pagesIn);
+  $("#saved-out").textContent = String(sheetsOut);
+  $("#saved-saved").textContent = String(saved);
+  $("#saved-card").hidden = false;
+  savedShare = { pagesIn, sheetsOut, saved };
+  const btn = $("#share-btn");
+  btn.hidden = true;
+  if (!navigator.canShare) return;
+  // offer Share only where this browser can share an image file
+  sharePng(savedShare).then((file) => {
+    if (savedShare?.pagesIn !== pagesIn || savedShare?.sheetsOut !== sheetsOut) return;
+    savedShare.file = file;
+    btn.hidden = !navigator.canShare({ files: [file] });
+  }, (err) => console.warn("Share image could not be made", err));
+}
+
+const shareText = ({ pagesIn, sheetsOut, saved }) => (saved > 0
+  ? `I printed ${pagesIn} slides on ${sheetsOut} sheet${sheetsOut === 1 ? "" : "s"} with HipedUp and saved ${saved} sheet${saved === 1 ? "" : "s"} of paper.`
+  : `I turned ${pagesIn} slide${pagesIn === 1 ? "" : "s"} into a print-ready PDF with HipedUp.`);
+
+/** A small brand card (800 × 420 PNG) with the three numbers. Drawn here; nothing is fetched. */
+async function sharePng({ pagesIn, sheetsOut, saved }) {
+  await Promise.all(['700 60px "Space Grotesk"', '500 24px "Inter"'].map((f) => document.fonts.load(f).catch(() => null)));
+  const c = document.createElement("canvas");
+  c.width = 800; c.height = 420;
+  const g = c.getContext("2d");
+  g.fillStyle = "#0E0E12";
+  g.fillRect(0, 0, c.width, c.height);
+  // the Rising H mark, from favicon.svg's shapes
+  g.save();
+  g.translate(48, 40);
+  g.scale(0.9, 0.9);
+  g.fillStyle = "#C6FF3D";
+  for (const d of ["M8.5 22h7a2.5 2.5 0 0 1 2.5 2.5v31a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 55.5v-31A2.5 2.5 0 0 1 8.5 22z", "M42.5 16h7a2.5 2.5 0 0 1 2.5 2.5v37a2.5 2.5 0 0 1-2.5 2.5h-7a2.5 2.5 0 0 1-2.5-2.5v-37a2.5 2.5 0 0 1 2.5-2.5z", "M34 19L46 4L58 19Z", "M16 45.1L42 30.9L42 40.9L16 55.1Z"]) g.fill(new Path2D(d));
+  g.restore();
+  g.fillStyle = "#F6F6F1";
+  g.font = '700 34px "Space Grotesk", system-ui, sans-serif';
+  g.fillText("hipedup", 112, 82);
+  const stat = (x, value, label, lime) => {
+    g.fillStyle = lime ? "#C6FF3D" : "#F6F6F1";
+    g.font = '700 76px "Space Grotesk", system-ui, sans-serif';
+    g.fillText(String(value), x, 250);
+    g.fillStyle = "#B9BAC2";
+    g.font = '500 24px "Inter", system-ui, sans-serif';
+    g.fillText(label, x, 292);
+  };
+  stat(56, pagesIn, "pages in", false);
+  stat(306, sheetsOut, "sheets out", false);
+  stat(556, saved, "sheets saved", true);
+  g.fillStyle = "#B9BAC2";
+  g.font = '500 22px "Inter", system-ui, sans-serif';
+  g.fillText("Dark slides, printed on white · hipedup.com", 56, 372);
+  const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
+  c.width = c.height = 0;
+  return new File([blob], "hipedup-sheets-saved.png", { type: "image/png" });
+}
+
+async function shareSaved() {
+  const s = savedShare;
+  if (!s?.file) return;
+  try {
+    await navigator.share({ files: [s.file], title: "HipedUp", text: shareText(s), url: "https://hipedup.com/" });
+    track("share", { saved: s.saved });
+  } catch (err) {
+    if (err?.name !== "AbortError") console.warn("Sharing failed", err);
+  }
+}
+
 // ------------------------------------------------------------------ export
 function formatBytes(n) {
   return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
@@ -1930,6 +2011,9 @@ async function doExport() {
   const btn = $("#export-btn");
   btn.disabled = true;
   result.hidden = true;
+  $("#saved-card").hidden = true;
+  const notes = pages.filter((p) => p.blank).length;
+  track("export_start", { pages: pages.length - notes, notes, per: resolveLayout(state.settings).per, filters: state.settings.filters.length });
   $("#progress").hidden = false;
   exportAbort = new AbortController();
   const started = performance.now();
@@ -1956,12 +2040,16 @@ async function doExport() {
     const base = (state.sources[0]?.name || "notes").replace(/\.pdf$/i, "");
     const name = `${base}${state.sources.length > 1 ? "-merged" : ""}-print.pdf`;
     saveFile(bytes, name);
+    const seconds = (performance.now() - started) / 1000;
     result.className = "result";
-    result.textContent = `Saved ${name}: ${sheets} sheet${sheets === 1 ? "" : "s"}, ${formatBytes(bytes.length)}, in ${((performance.now() - started) / 1000).toFixed(1)} s${pipeline === "vector" ? ". Text stays as vectors." : "."}`;
+    result.textContent = `Saved ${name}: ${sheets} sheet${sheets === 1 ? "" : "s"}, ${formatBytes(bytes.length)}, in ${seconds.toFixed(1)} s${pipeline === "vector" ? ". Text stays as vectors." : "."}`;
+    showSavedCard(pages.length - notes, sheets);
+    track("export_done", { pages: pages.length - notes, sheets, seconds, pipeline });
   } catch (err) {
     result.className = "result fail";
     result.textContent = err?.name === "AbortError" ? "Export cancelled." : `Export failed: ${err?.message || err}`;
-    if (err?.name !== "AbortError") console.error(err);
+    if (err?.name === "AbortError") track("export_cancelled", { pages: pages.length - notes });
+    else { console.error(err); track("error", { stage: "export" }); }
   } finally {
     result.hidden = false;
     btn.disabled = false;
@@ -2008,3 +2096,10 @@ bindLanding();
 bindPaste();
 bindControls();
 syncControls();
+registerServiceWorker();
+// opened from another app's Share menu: load what was shared, as if it had been dropped
+takeSharedFiles().then((files) => {
+  if (files === null) return;
+  if (files.length) addFiles(files);
+  else showLoadError("Nothing could be opened from that share. Add the file here instead.");
+});

@@ -65,6 +65,7 @@ function head({ title, description, url, schema, extraCss = true }) {
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/app.css">
   ${extraCss ? '<link rel="stylesheet" href="/css/tools.css">' : ""}
@@ -324,6 +325,28 @@ function hubPage() {
 `;
 }
 
+// ------------------------------------------------------------------ homepage structured data
+// FAQPage and HowTo are built from the questions and the 3-step guide as they read on the page, so the
+// markup never says something the page does not. The Organization, WebSite and WebApplication nodes stay.
+const plain = (html) => html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+function homeSchema(src) {
+  const faqHtml = src.match(/<div class="faq">([\s\S]*?)\n\s*<\/div>/)?.[1];
+  const stepsHtml = src.match(/How to print dark lecture slides<\/h2>\s*<ol class="steps">([\s\S]*?)<\/ol>/)?.[1];
+  const ldMatch = src.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  if (!faqHtml || !stepsHtml || !ldMatch) throw new Error("index.html: FAQ, steps or JSON-LD not found");
+  const faq = [...faqHtml.matchAll(/<summary><h3>([\s\S]*?)<\/h3><\/summary><p>([\s\S]*?)<\/p>/g)].map(([, q, a]) => [plain(q), plain(a)]);
+  const steps = [...stepsHtml.matchAll(/<li><h3>([\s\S]*?)<\/h3><p>([\s\S]*?)<\/p><\/li>/g)].map(([, n, t]) => [plain(n), plain(t)]);
+  if (faq.length !== 7 || steps.length !== 3) throw new Error(`index.html: expected 7 questions and 3 steps, found ${faq.length} and ${steps.length}`);
+  const ld = JSON.parse(ldMatch[1]);
+  ld["@graph"] = ld["@graph"].filter((n) => n["@type"] !== "FAQPage" && n["@type"] !== "HowTo");
+  ld["@graph"].push(
+    { "@type": "FAQPage", "@id": `${ORIGIN}/#faq`, mainEntity: faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
+    { "@type": "HowTo", "@id": `${ORIGIN}/#howto`, name: "How to print dark lecture slides", description: "Turn dark lecture slide PDFs into white, ink-saving, print-ready pages in your browser.", tool: { "@type": "HowToTool", name: "HipedUp (free, in the browser)" }, step: steps.map(([name, text], i) => ({ "@type": "HowToStep", position: i + 1, name, text })) },
+  );
+  const json = JSON.stringify(ld).replace(/</g, "\\u003c"); // a "<" in the text can never close the script tag
+  return src.replace(ldMatch[0], () => `<script type="application/ld+json">${json}</script>`);
+}
+
 // ------------------------------------------------------------------ write
 let written = 0;
 const put = (rel, text) => { const f = path.join(SITE, rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, text); written++; };
@@ -344,6 +367,7 @@ if (!h.includes("<!-- footer:start -->")) h = h.replace("  <!-- Cloudflare Web A
 h = between(h, "nav", nav("home"));
 h = between(h, "grid", `\n      <h2 class="section-title">More free tools for your study PDFs</h2>\n      ${grid(TOOLS.filter((t) => t.slug))}\n      `);
 h = between(h, "footer", footer());
+h = homeSchema(h);
 put("index.html", h);
 
 put("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>
