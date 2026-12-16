@@ -419,3 +419,8 @@ figure.cmp { margin: 0; text-align: center; }
 .saved-stats dt { font-size: 11.5px; color: var(--muted); }
 .saved-stats dd { margin: 0; font: 700 22px/1.1 "Space Grotesk", system-ui, sans-serif; color: var(--ink); }
 .saved-stats .saved-main dd { color: var(--accent-ink); }
+
+/* fine-tune badge and the buttons after an export */
+.tune-on { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--accent-soft); color: var(--accent-ink); vertical-align: 1px; }
+.after-export { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+@media (max-width: 600px) { .after-export .btn { min-height: 44px; } #dpi-seg button, #quality-seg button { min-height: 44px; } }

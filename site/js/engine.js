@@ -1,10 +1,10 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { isLightPage } from "./filters.js?v=5c0d8bd4d3";
-import { shiftMask, zoneRegions } from "./zones.js?v=5c0d8bd4d3";
-import { placeMasks } from "./track.js?v=5c0d8bd4d3";
-import { capViewport, jpegQuality, marginPt, notePageDecor, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=5c0d8bd4d3";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=5806fb4c0f";
+import { shiftMask, zoneRegions } from "./zones.js?v=5806fb4c0f";
+import { placeMasks } from "./track.js?v=5806fb4c0f";
+import { JPEG_QUALITY, capViewport, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=5806fb4c0f";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -305,7 +305,7 @@ export class FilterPool {
     for (let i = 0; i < size; i++) this.#spawn();
   }
   #spawn() {
-    const w = new Worker(new URL("./filter-worker.js?v=5c0d8bd4d3", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./filter-worker.js?v=5806fb4c0f", import.meta.url), { type: "module" });
     w.onmessage = (e) => {
       const job = this.busy.get(w);
       this.busy.delete(w);
@@ -313,6 +313,7 @@ export class FilterPool {
       this.#pump();
       if (!job) return;
       if (e.data.error) job.reject(new Error(e.data.error));
+      else if (e.data.encoded) job.resolve({ encoded: new Uint8Array(e.data.encoded), width: job.width, height: job.height, filterMs: e.data.ms, maskShifts: e.data.shifts });
       else { const img = new ImageData(new Uint8ClampedArray(e.data.buffer), job.width, job.height); img.filterMs = e.data.ms; img.maskShifts = e.data.shifts; job.resolve(img); }
     };
     w.onerror = (e) => this.#lose(w, new Error(`The image filter crashed${e.message ? `: ${e.message}` : ""}`));
@@ -380,6 +381,7 @@ function masksFor(settings, key) {
 
 function filterMessage(settings, pageEdit, imageBoxes = null, key = "") {
   return {
+    tune: tuneActive(settings.tune) ? settings.tune : undefined,
     filters: settings.filters,
     imageBoxes,
     invertAll: !!settings.invertAll,
@@ -413,7 +415,8 @@ function editFor(settings, page) {
 export async function exportPdf(pages, settings, { pool, onProgress = () => {}, signal } = {}) {
   const { rows, cols } = settings;
   if (settings.presetId === "custom" && (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1)) throw new Error(`Invalid layout: ${rows} × ${cols} slides per sheet`);
-  const anyEdits = pages.some((p) => !isNote(p) && hasEdit(editFor(settings, p)));
+  // fine-tune changes pixels, so like a page edit it needs the image pipeline
+  const anyEdits = tuneActive(settings.tune) || pages.some((p) => !isNote(p) && hasEdit(editFor(settings, p)));
   let pipeline = pickPipeline(settings.filters, settings.preserve, anyEdits);
   let libs = null;
   if (pipeline === "vector") {
@@ -610,9 +613,10 @@ async function isLightSourcePage(source, index) {
  */
 async function placeRaster(out, pages, settings, geom, { pool, onProgress, signal }) {
   const per = geom.per;
-  const scale = renderScale(pages.length, settings.dpi, isMobileDevice());
+  const mobile = isMobileDevice();
   const png = settings.filters.includes("threshold");
-  const q = jpegQuality(settings.dpi);
+  const encodeAs = png ? { type: "image/png" } : { type: "image/jpeg", quality: JPEG_QUALITY[settings.quality] || JPEG_QUALITY.high };
+  const tuned = tuneActive(settings.tune);
   const work = document.createElement("canvas");
   const encode = document.createElement("canvas");
   const inFlight = []; // filtered images (or note pages), in page order
@@ -630,10 +634,13 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
       onProgress({ done: placed, total: pages.length, stage: "Processing pages" });
       return;
     }
-    encode.width = img.width;
-    encode.height = img.height;
-    encode.getContext("2d").putImageData(img, 0, 0);
-    const bytes = await canvasToBytes(encode, png, q);
+    let bytes = img.encoded; // the worker encoded it (OffscreenCanvas); otherwise it is done here
+    if (!bytes) {
+      encode.width = img.width;
+      encode.height = img.height;
+      encode.getContext("2d").putImageData(img, 0, 0);
+      bytes = await canvasToBytes(encode, png, encodeAs.quality);
+    }
     const im = png ? await out.embedPng(bytes) : await out.embedJpg(bytes);
     const k = placed % per;
     if (k === 0) sheetPage = newSheet(out, geom);
@@ -643,23 +650,32 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
     number(sheetPage, pl);
     placed++;
     onProgress({ done: placed, total: pages.length, stage: "Processing pages" });
+    if (signal?.aborted) throw abortError("Export cancelled");
     if (k === per - 1) await new Promise((r) => setTimeout(r, 0)); // let the page breathe between sheets
   };
   try {
-    for (const page of pages) {
+    for (const [i, page] of pages.entries()) {
       const { source, index } = page;
       if (signal?.aborted) throw abortError("Export cancelled");
       if (isNote(page)) { inFlight.push(Promise.resolve({ note: page })); continue; } // drawn as vectors, never rendered
       const keepImages = settings.preserve && settings.filters.includes("invert");
+      const size = source.pageSizes[index];
+      // pixels for the chosen DPI at the size this page is printed; a photo is never scaled past its own pixels
+      let scale = exportScale(size, geom, settings.dpi, pages.length, mobile, i);
+      if (source.kind === "image") scale = Math.min(scale, 2);
       const { ctx, canvas, imageBoxes: boxes } = await renderPage(source, index, { scale, canvas: work, intent: "print", images: keepImages });
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const edit = editFor(settings, page);
-      const filter = settings.filters.length || settings.masks?.length || hasEdit(edit);
+      const filter = settings.filters.length || settings.masks?.length || hasEdit(edit) || tuned;
       const key = `${source.id}:${index}`;
-      inFlight.push(filter ? pool.run(img, filterMessage(settings, hasEdit(edit) ? edit : null, boxes, key), { transfer: true }).then((out) => {
+      const msg = filter ? { ...filterMessage(settings, hasEdit(edit) ? edit : null, boxes, key), windowSize: inkWindowFor(INK_WINDOW[settings.ink] || 34, canvas.width, size[0]) } : { passthrough: true };
+      msg.encode = encodeAs;
+      const job = pool.run(img, msg, { transfer: true, signal }).then((out) => {
         if (out.maskShifts) settings.onMaskShifts?.(key, out.maskShifts);
         return out;
-      }) : Promise.resolve(img));
+      });
+      job.catch(() => {}); // a cancel rejects queued jobs at once; placeNext or the finally below takes the result
+      inFlight.push(job);
       if (inFlight.length > pool.size) await placeNext(); // one page past the pool keeps rendering overlapped with filtering
     }
     while (inFlight.length) await placeNext();

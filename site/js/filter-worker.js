@@ -1,12 +1,30 @@
-import { processPage } from "./filters.js?v=5c0d8bd4d3";
+import { processPage } from "./filters.js?v=5806fb4c0f";
 
-self.onmessage = (event) => {
+// Encodes in the worker when it can, so export sends back a small JPEG or PNG instead of the whole page's pixels
+// and the main thread stays free. Browsers without OffscreenCanvas in workers get the pixels and encode them there.
+const canEncode = typeof OffscreenCanvas === "function" && typeof OffscreenCanvas.prototype.convertToBlob === "function";
+
+async function encode(px, width, height, as) {
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.putImageData(new ImageData(px, width, height), 0, 0);
+  const blob = await canvas.convertToBlob(as);
+  canvas.width = canvas.height = 0;
+  return blob.arrayBuffer();
+}
+
+self.onmessage = async (event) => {
   const { id, buffer, width, height, msg } = event.data;
   try {
     const px = new Uint8ClampedArray(buffer);
     const t0 = performance.now();
-    processPage(px, width, height, msg);
-    self.postMessage({ id, buffer: px.buffer, ms: performance.now() - t0, shifts: msg.maskShifts || null }, [px.buffer]);
+    if (!msg.passthrough) processPage(px, width, height, msg);
+    const ms = performance.now() - t0;
+    const shifts = msg.maskShifts || null;
+    const bytes = msg.encode && canEncode ? await encode(px, width, height, msg.encode) : null;
+    if (bytes) self.postMessage({ id, encoded: bytes, ms, shifts }, [bytes]);
+    else self.postMessage({ id, buffer: px.buffer, ms, shifts }, [px.buffer]);
   } catch (err) {
     self.postMessage({ id, error: err instanceof Error ? err.message : String(err) });
   }

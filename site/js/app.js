@@ -1,10 +1,10 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=5c0d8bd4d3";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=5c0d8bd4d3";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=5c0d8bd4d3";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=5c0d8bd4d3";
-import { track } from "./analytics.js?v=5c0d8bd4d3";
-import { INK_WINDOW } from "./filters.js?v=5c0d8bd4d3";
-import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=5c0d8bd4d3";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=5806fb4c0f";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=5806fb4c0f";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=5806fb4c0f";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=5806fb4c0f";
+import { track } from "./analytics.js?v=5806fb4c0f";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=5806fb4c0f";
+import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=5806fb4c0f";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 /** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */
@@ -36,7 +36,7 @@ const INVERT_HINTS = {
 const DEFAULTS = {
   filters: [...PRESETS.color.filters], invert: "auto", preserve: true, ink: "fine",
   paper: "a4", presetFilter: "all", presetId: DEFAULT_PRESET, lastPresetId: DEFAULT_PRESET, rows: 2, cols: 3, orientation: "landscape", margin: 5, order: "horizontal",
-  dpi: 200, cutLines: false, pageNumbers: false,
+  dpi: 200, quality: "high", tune: { ...TUNE_DEFAULT }, cutLines: false, pageNumbers: false,
   notesFillStyle: "ruled", showNotesHeader: true, costPerPage: 2, currency: "₹",
   slideNumbers: false, slideNumStart: 1, slideNumPos: "br", slideNumStyle: "pill",
 };
@@ -95,7 +95,10 @@ function sanitizeSettings(saved) {
     orientation: oneOf(s.orientation, ["portrait", "landscape"]),
     margin: num(s.margin, 2.5, 10),
     order: oneOf(s.order, ["horizontal", "vertical"]),
-    dpi: num(s.dpi, 100, 300),
+    // older saves held a 100–300 slider value: it becomes the nearest of 150, 200 and 300
+    dpi: typeof s.dpi === "number" && Number.isFinite(s.dpi) ? snapDpi(s.dpi) : undefined,
+    quality: oneOf(s.quality, QUALITIES),
+    tune: cleanTune(s.tune),
     cutLines: bool(s.cutLines),
     pageNumbers: bool(s.pageNumbers),
     notesFillStyle: oneOf(s.notesFillStyle, NOTE_FILLS),
@@ -109,7 +112,7 @@ function sanitizeSettings(saved) {
   };
   // a custom grid is only kept whole: one bad dimension resets it
   if (clean.rows === undefined || clean.cols === undefined) { clean.rows = clean.cols = undefined; if (clean.presetId === "custom") clean.presetId = undefined; }
-  const out = { ...DEFAULTS, filters: [...DEFAULTS.filters] };
+  const out = { ...DEFAULTS, filters: [...DEFAULTS.filters], tune: { ...DEFAULTS.tune } };
   for (const [k, v] of Object.entries(clean)) if (v !== undefined) out[k] = v;
   // the filter always shows the chosen layout: Custom goes with the Custom pill, a preset with All or its own count
   if (out.presetId === "custom") out.presetFilter = "custom";
@@ -119,6 +122,13 @@ function sanitizeSettings(saved) {
     out.orientation = p.orientation;
     out.order = p.order === "down" ? "vertical" : "horizontal";
   }
+  return out;
+}
+/** Fine-tune values, each a whole number within its range; anything else is 0. */
+function cleanTune(t) {
+  if (!t || typeof t !== "object" || Array.isArray(t)) return undefined;
+  const out = {};
+  for (const [k, [lo, hi]] of Object.entries(TUNE_RANGE)) out[k] = Number.isInteger(t[k]) && t[k] >= lo && t[k] <= hi ? t[k] : 0;
   return out;
 }
 /** Saves from the first card picker (a count, a card per count and orientation, notesFill) become a preset. */
@@ -510,15 +520,14 @@ function withInvert(filters, s = state.settings) {
 
 function filterMessage(page, filters, renderWidth, imageBoxes = null) {
   const s = state.settings;
-  const exportWidth = page.size[0] * renderScale(state.pages.length, s.dpi, isMobileDevice());
-  const ink = INK_WINDOW[s.ink] || 34;
   return {
+    tune: tuneActive(s.tune) ? s.tune : undefined,
     filters: withInvert(filters),
     imageBoxes,
     invertAll: s.invert === "all",
     preserveImages: s.preserve,
     inkWeight: s.ink,
-    windowSize: Math.max(6, Math.round((ink * renderWidth) / exportWidth)),
+    windowSize: inkWindowFor(INK_WINDOW[s.ink] || 34, renderWidth, page.size[0]), // as in export, at any DPI
     masks: masksFor(page),
     finalTouch: touchFor(page, withInvert(filters)),
   };
@@ -532,7 +541,7 @@ function touchFor(page, filters) {
 }
 
 function needsWork(msg) {
-  return msg.filters.length || msg.masks.length || msg.finalTouch;
+  return msg.filters.length || msg.masks.length || msg.finalTouch || msg.tune;
 }
 
 const baseCache = { key: null, width: 0, img: null, boxes: null };
@@ -547,6 +556,7 @@ async function baseImage(page, width) {
 let previewAbort = null;
 let previewTimer = 0;
 function schedulePreview() {
+  syncSaveAgain();
   clearTimeout(previewTimer);
   previewTimer = setTimeout(updatePreview, 60);
 }
@@ -694,8 +704,32 @@ function syncControls() {
   document.querySelectorAll("#num-style [data-numstyle]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.numstyle === s.slideNumStyle)));
   syncLayoutMode();
   syncSetups();
-  $("#dpi").value = s.dpi;
-  $("#dpi-out").textContent = `${s.dpi} (${s.dpi < 160 ? "fast, smaller file" : s.dpi >= 250 ? "sharpest" : "balanced"})`;
+  syncQuality();
+}
+
+const TUNE_KEYS = Object.keys(TUNE_RANGE);
+const signed = (v) => (v > 0 ? `+${v}` : String(v));
+function syncQuality() {
+  const s = state.settings;
+  document.querySelectorAll("#dpi-seg [data-dpi]").forEach((b) => b.setAttribute("aria-checked", String(Number(b.dataset.dpi) === s.dpi)));
+  // Black & White pages are saved as lossless PNG, so the JPEG quality choice does nothing there
+  const lossless = s.filters.includes("threshold");
+  document.querySelectorAll("#quality-seg [data-quality]").forEach((b) => { b.setAttribute("aria-checked", String(b.dataset.quality === s.quality)); b.disabled = lossless; });
+  $("#quality-seg").classList.toggle("disabled", lossless);
+  const built = Math.round(effectiveDpi(s.dpi, state.pages.length, isMobileDevice()));
+  $("#dpi-note").textContent = [
+    "Dots per inch on the printed sheet. Higher is crisper, with a bigger file.",
+    lossless ? "Black & White is saved without loss, so Images has no effect." : "",
+    built < s.dpi ? `This ${isMobileDevice() ? "device" : "document"} is built at ${built} DPI to stay within memory.` : "",
+  ].filter(Boolean).join(" ");
+  for (const k of TUNE_KEYS) {
+    const input = $(`#tune-${k}`);
+    if (Number(input.value) !== s.tune[k]) input.value = s.tune[k];
+    $(`#tune-${k}-out`).textContent = k === "sharpen" ? String(s.tune[k]) : signed(s.tune[k]);
+  }
+  const on = tuneActive(s.tune);
+  $("#tune-on").hidden = !on;
+  $("#tune-reset").disabled = !on;
 }
 
 function bindControls() {
@@ -729,7 +763,10 @@ function bindControls() {
   $("#num-pos").onchange = (e) => update({ slideNumPos: NUM_CORNERS.includes(e.target.value) ? e.target.value : "br" }, { preview: false });
   document.querySelectorAll("#num-style [data-numstyle]").forEach((b) => { b.onclick = () => update({ slideNumStyle: b.dataset.numstyle }, { preview: false }); });
   $("#add-note").onclick = insertNotePage;
-  $("#dpi").oninput = (e) => update({ dpi: Number(e.target.value) });
+  document.querySelectorAll("#dpi-seg [data-dpi]").forEach((b) => { b.onclick = () => update({ dpi: snapDpi(b.dataset.dpi) }, { preview: false }); });
+  document.querySelectorAll("#quality-seg [data-quality]").forEach((b) => { b.onclick = () => update({ quality: b.dataset.quality }, { preview: false }); });
+  for (const k of TUNE_KEYS) $(`#tune-${k}`).oninput = (e) => update({ tune: { ...state.settings.tune, [k]: Math.round(Number(e.target.value)) || 0 } });
+  $("#tune-reset").onclick = () => { update({ tune: { ...TUNE_DEFAULT } }); $("#tune-brightness").focus(); };
 
   $("#prev-page").onclick = () => selectPage(state.current - 1);
   $("#next-page").onclick = () => selectPage(state.current + 1);
@@ -747,6 +784,8 @@ function bindControls() {
 
   $("#export-btn").onclick = doExport;
   $("#share-btn").onclick = shareSaved;
+  $("#save-again").onclick = saveAgain;
+  $("#start-over").onclick = startOver;
   $("#cancel-btn").onclick = () => exportAbort?.abort();
 
   window.addEventListener("keydown", (e) => {
@@ -1644,6 +1683,7 @@ function toCustom() {
 }
 
 function drawSheetPreview() {
+  syncSaveAgain();
   const s = state.settings;
   const g = resolveLayout(s);
   const aspect = deckAspect();
@@ -1772,7 +1812,7 @@ function bindLayoutModes() {
 // set only what their name promises; the student's own keep everything, in localStorage["setups.v1"].
 const SETUP_KEY = "setups.v1";
 const MAX_SETUPS = 20;
-const SETUP_FIELDS = ["filters", "invert", "preserve", "ink", "paper", "presetId", "rows", "cols", "orientation", "margin", "order", "dpi", "cutLines", "pageNumbers", "notesFillStyle", "showNotesHeader", "slideNumbers", "slideNumStart", "slideNumPos", "slideNumStyle"];
+const SETUP_FIELDS = ["filters", "invert", "preserve", "ink", "paper", "presetId", "rows", "cols", "orientation", "margin", "order", "dpi", "quality", "tune", "cutLines", "pageNumbers", "notesFillStyle", "showNotesHeader", "slideNumbers", "slideNumStart", "slideNumPos", "slideNumStyle"];
 const BUILT_IN_SETUPS = [
   { id: "b:8up", name: "8-up revision", s: { filters: ["posterize", "grayscale"], invert: "auto", preserve: true, presetId: "8s-portrait-4x2", margin: 5, cutLines: false, pageNumbers: true, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "br" } },
   { id: "b:3up", name: "3-up with ruled lines", s: { filters: ["posterize"], invert: "auto", preserve: true, presetId: "3s-wide-side-notes", notesFillStyle: "ruled", showNotesHeader: true, margin: 7.5, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "tl" } },
@@ -1802,7 +1842,8 @@ const setupById = (id) => allSetups().find((x) => x.id === id) || null;
 let setups = loadSetups();
 let activeSetup = null; // the setup picked last: it stays shown while the settings still match it
 let setupUndo = null;
-const sameValue = (a, b) => (Array.isArray(a) ? Array.isArray(b) && a.join() === b.join() : a === b);
+const sameValue = (a, b) => (Array.isArray(a) ? Array.isArray(b) && a.join() === b.join()
+  : a && typeof a === "object" ? !!b && typeof b === "object" && Object.keys({ ...a, ...b }).every((k) => a[k] === b[k]) : a === b);
 /** Whether the settings now are what setup x sets (custom-grid fields only count on a custom grid). */
 function setupMatches(x, s = state.settings) {
   const custom = (x.s.presetId ?? s.presetId) === "custom";
@@ -1993,8 +2034,36 @@ function formatBytes(n) {
   return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function saveFile(bytes, name) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+// ------------------------------------------------------------------ saving
+// Where the browser has a Save dialog (desktop Chrome and Edge), the student picks the place before the PDF is
+// built: the dialog may only open straight after a click. Everywhere else the PDF downloads as before.
+const canPickFile = () => typeof window.showSaveFilePicker === "function" && !isMobileDevice() && window.self === window.top;
+
+/** A file handle, null to download instead, or false when the student closed the dialog. */
+async function pickSaveTarget(name) {
+  if (!canPickFile()) return null;
+  try {
+    return await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "PDF", accept: { "application/pdf": [".pdf"] } }] });
+  } catch (err) {
+    if (err?.name === "AbortError") return false;
+    console.warn("The Save dialog is not available here; downloading instead.", err);
+    return null;
+  }
+}
+
+/** Write to the picked file, or download if that fails. Returns the name it was saved under. */
+async function saveBlob(blob, name, target) {
+  if (target) {
+    try {
+      const out = await target.createWritable();
+      await out.write(blob);
+      await out.close();
+      return target.name;
+    } catch (err) {
+      console.warn("Could not write to the chosen file; downloading instead.", err);
+    }
+  }
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -2002,16 +2071,67 @@ function saveFile(bytes, name) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return name;
+}
+
+/** After a cancelled or failed build, the file the Save dialog created is removed if nothing was written to it. */
+async function dropEmptyFile(target) {
+  try {
+    if (target?.remove && (await target.getFile()).size === 0) await target.remove();
+  } catch (err) {
+    console.warn("Could not remove the empty file", err);
+  }
+}
+
+function exportName() {
+  const base = (state.sources[0]?.name || "notes").replace(/\.pdf$/i, "");
+  return `${base}${state.sources.length > 1 ? "-merged" : ""}-print.pdf`;
+}
+
+// The last PDF, kept so it can be saved again without building it again, until anything that changes it does.
+let lastExport = null; // { blob, name, sig }
+function exportSignature() {
+  const { costPerPage, currency, presetFilter, lastPresetId, ...s } = state.settings;
+  return JSON.stringify([s, state.pages.filter((p) => p.include).map((p) => p.key), state.pageEdits, state.zones, state.masks]);
+}
+function syncSaveAgain() {
+  if (!lastExport) return;
+  const fresh = lastExport.sig === exportSignature();
+  $("#save-again").hidden = !fresh;
+  if (!fresh) lastExport = null; // a newer PDF has to be built: let this one go
+}
+async function saveAgain() {
+  if (!lastExport) return;
+  const { blob, name } = lastExport;
+  const target = await pickSaveTarget(name);
+  if (target === false) return;
+  const saved = await saveBlob(blob, name, target);
+  const result = $("#export-result");
+  result.hidden = false;
+  result.className = "result";
+  result.textContent = `Saved ${saved} again.`;
+}
+
+function startOver() {
+  const edits = Object.keys(state.pageEdits).length || state.zones.length || state.masks.length;
+  if (edits && !window.confirm("Remove all files and page edits? Your settings stay.")) return;
+  location.reload(); // files live only in this tab, so a fresh page is a clean start
 }
 
 async function doExport() {
+  if (exportAbort) return; // already building
   const pages = state.pages.filter((p) => p.include);
   const result = $("#export-result");
   if (!pages.length) { result.hidden = false; result.className = "result fail"; result.textContent = "Tick at least one page to export."; return; }
+  const name = exportName();
+  const target = await pickSaveTarget(name);
+  if (target === false) return; // the Save dialog was closed: nothing to build
   const btn = $("#export-btn");
   btn.disabled = true;
   result.hidden = true;
   $("#saved-card").hidden = true;
+  $("#after-export").hidden = true;
+  lastExport = null;
   const notes = pages.filter((p) => p.blank).length;
   track("export_start", { pages: pages.length - notes, notes, per: resolveLayout(state.settings).per, filters: state.settings.filters.length });
   $("#progress").hidden = false;
@@ -2034,25 +2154,31 @@ async function doExport() {
         const pct = Math.round((done / total) * 100);
         $("#progress-bar").style.width = `${pct}%`;
         $("#progress-meter").setAttribute("aria-valuenow", pct);
-        $("#progress-text").textContent = `${stage}: ${done} / ${total}`;
+        $("#progress-text").textContent = /sav/i.test(stage) ? "Saving the PDF…" : `Page ${Math.min(done + 1, total)} of ${total}`;
       },
     });
-    const base = (state.sources[0]?.name || "notes").replace(/\.pdf$/i, "");
-    const name = `${base}${state.sources.length > 1 ? "-merged" : ""}-print.pdf`;
-    saveFile(bytes, name);
+    const blob = new Blob([bytes], { type: "application/pdf" });
+    const saved = await saveBlob(blob, name, target);
     const seconds = (performance.now() - started) / 1000;
+    lastExport = { blob, name: saved, sig: exportSignature() };
+    $("#after-export").hidden = false;
+    $("#save-again").hidden = false;
     result.className = "result";
-    result.textContent = `Saved ${name}: ${sheets} sheet${sheets === 1 ? "" : "s"}, ${formatBytes(bytes.length)}, in ${seconds.toFixed(1)} s${pipeline === "vector" ? ". Text stays as vectors." : "."}`;
+    result.textContent = `Saved ${saved}: ${sheets} sheet${sheets === 1 ? "" : "s"}, ${formatBytes(bytes.length)}, in ${seconds.toFixed(1)} s${pipeline === "vector" ? ". Text stays as vectors." : "."}`;
     showSavedCard(pages.length - notes, sheets);
     track("export_done", { pages: pages.length - notes, sheets, seconds, pipeline });
   } catch (err) {
+    if (target) await dropEmptyFile(target);
     result.className = "result fail";
     result.textContent = err?.name === "AbortError" ? "Export cancelled." : `Export failed: ${err?.message || err}`;
     if (err?.name === "AbortError") track("export_cancelled", { pages: pages.length - notes });
     else { console.error(err); track("error", { stage: "export" }); }
   } finally {
+    // focus was on Cancel, which is about to hide: put it back on the button that starts an export
+    const refocus = $("#progress").contains(document.activeElement) || document.activeElement === document.body || document.activeElement === btn;
     result.hidden = false;
     btn.disabled = false;
+    if (refocus) btn.focus();
     $("#progress").hidden = true;
     $("#progress-bar").style.width = "0";
     $("#progress-meter").setAttribute("aria-valuenow", 0);

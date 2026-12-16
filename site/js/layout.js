@@ -330,6 +330,45 @@ export function renderScale(pageCount, dpi = 200, mobile = false) {
   return s;
 }
 
+// ------------------------------------------------------------------ print resolution
+// The DPI choice is dots per inch on paper: a slide shrunk into an 8-up cell needs far fewer pixels than one
+// printed full page, so the render scale follows the size each slide is printed at.
+export const DPI_CHOICES = [150, 200, 300];
+export const QUALITIES = ["medium", "high"];
+export const JPEG_QUALITY = { medium: 0.82, high: 0.92 };
+const MOBILE_MAX_DPI = 200; // phones stop here to stay within memory
+
+/** Older saves held any value from 100 to 300 (the "Sharpness" slider): the nearest choice. */
+export function snapDpi(dpi) {
+  const d = Number(dpi);
+  if (!Number.isFinite(d)) return 200;
+  return d < 175 ? 150 : d < 250 ? 200 : 300;
+}
+
+/** The DPI a document is actually built at: long documents and phones are capped to keep memory in check. */
+export function effectiveDpi(dpi, pageCount, mobile = false) {
+  let d = snapDpi(dpi);
+  if (mobile) d = Math.min(d, MOBILE_MAX_DPI);
+  if (mobile) return d * (pageCount > 150 ? 0.6 : pageCount > 100 ? 0.8 : 1);
+  return d * (pageCount > 200 ? 0.75 : pageCount > 100 ? 0.9 : 1);
+}
+
+/**
+ * pdf.js render scale (pixels per PDF point) that prints a page of sizePts at `dpi` in slot k of the sheet.
+ * A page that would come out smaller than 0.5 px per point is kept at that, so thumbnails of big pages stay legible.
+ */
+export function exportScale(sizePts, geom, dpi, pageCount, mobile = false, k = 0) {
+  const [w, h] = sizePts;
+  const pl = placeOnSheet(k % geom.per, w, h, geom);
+  return Math.max(0.5, (effectiveDpi(dpi, pageCount, mobile) / 72) * (pl.width / w));
+}
+
+/**
+ * Black & White looks at a window of pixels around each one. Its size is set for a page rendered at 2 px per point
+ * (the old default), so it is scaled to the pixels a page actually has: the same marks are kept at any DPI.
+ */
+export const inkWindowFor = (base, renderWidth, pageWidthPts) => Math.max(6, Math.round((base * renderWidth) / (2 * pageWidthPts)));
+
 export function jpegQuality(dpi = 200) {
   return 0.85 + ((Math.min(300, Math.max(100, Number(dpi) || 200)) - 100) / 200) * 0.1;
 }

@@ -1,8 +1,8 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { placeMasks } from "./track.js?v=5c0d8bd4d3";
-import { maskRegion, shiftMask } from "./zones.js?v=5c0d8bd4d3";
+import { placeMasks } from "./track.js?v=5806fb4c0f";
+import { maskRegion, shiftMask } from "./zones.js?v=5806fb4c0f";
 
 export const INK_WINDOW = { fine: 22, standard: 34, bold: 48 };
 
@@ -1095,8 +1095,74 @@ export function pageTouchUp(px, w, h, orig, ft) {
   for (const r of regions) if (r.action !== "preserve") drawRegion(px, w, h, r, orig);
 }
 
+// ------------------------------------------------------------------ fine-tune (the whole document)
+export const TUNE_DEFAULT = Object.freeze({ brightness: 0, contrast: 0, saturation: 0, sharpen: 0 });
+export const TUNE_RANGE = { brightness: [-40, 40], contrast: [-40, 40], saturation: [-100, 100], sharpen: [0, 100] };
+const tuneVal = (t, k) => Math.min(TUNE_RANGE[k][1], Math.max(TUNE_RANGE[k][0], Math.round(Number(t?.[k]) || 0)));
+export const tuneActive = (t) => !!t && Object.keys(TUNE_RANGE).some((k) => tuneVal(t, k) !== 0);
+
 /**
- * Full per-page pipeline. msg: { filters, preserveImages, inkWeight, windowSize, masks, finalTouch }.
+ * Brightness, contrast, saturation and sharpening for every page, after the style. The brightness and contrast
+ * curves keep pure white and pure black where they are, so the paper stays white whichever way they move.
+ */
+export function applyTune(px, w, h, t) {
+  if (!tuneActive(t)) return;
+  const bright = tuneVal(t, "brightness"), contrast = tuneVal(t, "contrast"), sat = tuneVal(t, "saturation"), sharp = tuneVal(t, "sharpen");
+  if (sharp) sharpen(px, w, h, (sharp / 100) * 1.5, Math.min(4, Math.max(1, Math.round(w / 1000))));
+  if (bright || contrast) {
+    const gamma = 2 ** (-bright / 40), k = 2 ** (contrast / 40);
+    const lut = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) {
+      const x = (v / 255) ** gamma;
+      lut[v] = 255 * (x < 0.5 ? 0.5 * (2 * x) ** k : 1 - 0.5 * (2 - 2 * x) ** k);
+    }
+    for (let i = 0; i < px.length; i += 4) { px[i] = lut[px[i]]; px[i + 1] = lut[px[i + 1]]; px[i + 2] = lut[px[i + 2]]; }
+  }
+  if (sat) {
+    const f = 1 + sat / 100;
+    for (let i = 0; i < px.length; i += 4) {
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      if (r === g && g === b) continue; // greys (and the white paper) have no colour to change
+      const l = 0.299 * r + 0.587 * g + 0.114 * b;
+      px[i] = l + (r - l) * f; px[i + 1] = l + (g - l) * f; px[i + 2] = l + (b - l) * f;
+    }
+  }
+}
+
+/** Unsharp mask: each channel moves away from its box-blurred neighbourhood (radius r) by `amount`. */
+function sharpen(px, w, h, amount, r) {
+  const row = w * 4, span = 2 * r + 1, area = span * span;
+  const hs = new Uint16Array(px.length); // horizontal sums over 2r+1 pixels (at most 255 × 9)
+  for (let y = 0; y < h; y++) {
+    const o = y * row;
+    for (let c = 0; c < 3; c++) {
+      let sum = 0;
+      for (let d = -r; d <= r; d++) sum += px[o + Math.min(w - 1, Math.max(0, d)) * 4 + c];
+      for (let x = 0; x < w; x++) {
+        hs[o + x * 4 + c] = sum;
+        sum += px[o + Math.min(w - 1, x + r + 1) * 4 + c] - px[o + Math.max(0, x - r) * 4 + c];
+      }
+    }
+  }
+  const col = new Int32Array(w * 3); // vertical running sums of hs, per column and channel
+  for (let d = -r; d <= r; d++) {
+    const o = Math.min(h - 1, Math.max(0, d)) * row;
+    for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) col[x * 3 + c] += hs[o + x * 4 + c];
+  }
+  for (let y = 0; y < h; y++) {
+    const o = y * row, add = Math.min(h - 1, y + r + 1) * row, sub = Math.max(0, y - r) * row;
+    for (let x = 0; x < w; x++) {
+      for (let c = 0; c < 3; c++) {
+        const i = o + x * 4 + c, v = px[i], j = x * 3 + c;
+        px[i] = v + amount * (v - col[j] / area);
+        col[j] += hs[add + x * 4 + c] - hs[sub + x * 4 + c];
+      }
+    }
+  }
+}
+
+/**
+ * Full per-page pipeline. msg: { filters, preserveImages, inkWeight, windowSize, masks, finalTouch, tune }.
  * masks: the logo masks (zones.js) with a template (tpl) or a known shift for this page (track.js).
  * msg.maskShifts is set to where each mask was placed, so the page can show and reuse it.
  */
@@ -1123,6 +1189,7 @@ export function processPage(px, w, h, msg) {
   const keepDark = filters.includes("threshold") && !filters.includes("invert") && !blank && !light;
   if (!mode.skipAll && filters.length) applyFilters(px, w, h, filters, !!msg.preserveImages && !mode.skipAuto, keepDark ? 0 : windowSize, { imageBoxes: msg.imageBoxes });
   pageTouchUp(px, w, h, orig, ft);
+  if (!mode.skipAll && msg.tune) applyTune(px, w, h, msg.tune);
   masks.forEach((m, k) => drawRegion(px, w, h, maskRegion(shiftMask(m, shifts[k]?.found ? shifts[k] : null)), null));
   return px;
 }
