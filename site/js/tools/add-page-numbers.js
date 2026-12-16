@@ -1,6 +1,6 @@
 // Add page numbers: 6 positions, 5 formats, start number, skip/only pages, font, colour, size, edge distance.
 import { StandardFonts, degrees, rgb } from "../../vendor/pdf-lib.esm.min.js";
-import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, displaySize, displayToUser, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, parseRanges, rangesToIndices, renderPage, rotationOf, setupIntake, showError, showWorkspace, visibleBox } from "./kit.js?v=d3a8542ad5";
+import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, displaySize, displayToUser, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, parseRanges, rangesToIndices, renderPage, rotationOf, setupIntake, showError, showWorkspace, visibleBox } from "./kit.js?v=dd91585d53";
 
 let src = null, cur = 0, pos = "bc", drawn = -1, pending = null;
 const MM = 2.83464567;

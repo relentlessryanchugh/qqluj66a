@@ -1,8 +1,8 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=d3a8542ad5";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=d3a8542ad5";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=d3a8542ad5";
-import { INK_WINDOW } from "./filters.js?v=d3a8542ad5";
-import { DEFAULT_PRESET, NOTE_FILLS, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slotDecor } from "./layout.js?v=d3a8542ad5";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=dd91585d53";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=dd91585d53";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=dd91585d53";
+import { INK_WINDOW } from "./filters.js?v=dd91585d53";
+import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, renderScale, resolveLayout, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=dd91585d53";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 /** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */
@@ -20,7 +20,9 @@ const OLD_CARDS = {
 const OLD_FIRST = { "1-portrait": "p1-center", "1-landscape": "l1-center", "2-portrait": "p2-stacked", "2-landscape": "l2-notes-right", "3-portrait": "p3-stacked", "3-landscape": "l3-notes-right", "4-portrait": "p4-2x2", "4-landscape": "l4-2x2" };
 
 const $ = (sel) => document.querySelector(sel);
-const STORE_KEY = "settings.v1";
+// v2 adds the slide number options. A v1 save is read once, checked and copied to v2; v1 itself is left as it was.
+const STORE_KEY = "settings.v2";
+const V1_KEY = "settings.v1";
 const FILTER_ORDER = ["invert", "posterize", "grayscale", "threshold"];
 const STYLE_FILTERS = FILTER_ORDER.filter((f) => f !== "invert");
 const INVERT_MODES = ["auto", "off", "all"];
@@ -34,6 +36,7 @@ const DEFAULTS = {
   paper: "a4", presetFilter: "all", presetId: DEFAULT_PRESET, lastPresetId: DEFAULT_PRESET, rows: 2, cols: 3, orientation: "landscape", margin: 5, order: "horizontal",
   dpi: 200, cutLines: false, pageNumbers: false,
   notesFillStyle: "ruled", showNotesHeader: true, costPerPage: 2, currency: "₹",
+  slideNumbers: false, slideNumStart: 1, slideNumPos: "br", slideNumStyle: "pill",
 };
 const CURRENCIES = ["₹", "$", "€", "£", "Rs"];
 
@@ -48,13 +51,22 @@ let exportAbort = null;
 
 // ------------------------------------------------------------------ settings
 function loadSettings() {
-  let saved = {};
+  let saved = {}, migrate = false;
   try {
-    saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+    const v2 = localStorage.getItem(STORE_KEY);
+    if (v2 === null) {
+      const v1 = localStorage.getItem(V1_KEY);
+      migrate = v1 !== null;
+      saved = JSON.parse(v1 || "{}");
+    } else saved = JSON.parse(v2);
   } catch (err) {
     console.warn("Saved settings could not be read; using defaults.", err);
   }
-  return sanitizeSettings(saved);
+  const s = sanitizeSettings(saved);
+  if (migrate) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); } catch (err) { console.warn("Settings could not be moved to v2.", err); }
+  }
+  return s;
 }
 
 /** Saved settings come from storage anyone can edit: keep each valid value, default the rest. */
@@ -88,6 +100,10 @@ function sanitizeSettings(saved) {
     showNotesHeader: bool(s.showNotesHeader),
     costPerPage: num(s.costPerPage, 0, 1000),
     currency: oneOf(s.currency, CURRENCIES),
+    slideNumbers: bool(s.slideNumbers),
+    slideNumStart: int(s.slideNumStart, 0, 9999),
+    slideNumPos: oneOf(s.slideNumPos, NUM_CORNERS),
+    slideNumStyle: oneOf(s.slideNumStyle, NUM_STYLES),
   };
   // a custom grid is only kept whole: one bad dimension resets it
   if (clean.rows === undefined || clean.cols === undefined) { clean.rows = clean.cols = undefined; if (clean.presetId === "custom") clean.presetId = undefined; }
@@ -212,7 +228,7 @@ function removeSource(id) {
   state.masks = state.masks.map((m) => (gone.has(m.ref) ? { ...m, ref: null } : m)); // a mask whose page went stays in its spot
   state.pages = state.pages.filter((p) => p.source !== src);
   if (src.doc) src.doc.loadingTask.destroy().catch((err) => console.error(`Closing ${src.name} failed`, err));
-  if (!state.pages.length) { location.reload(); return; }
+  if (!state.pages.some((p) => !p.blank)) { location.reload(); return; } // only note pages left: start again
   state.current = Math.max(0, state.pages.findIndex((p) => p.key === keepCurrent));
   renderFiles();
   renderThumbs();
@@ -310,6 +326,21 @@ function renderThumbs() {
     miss.className = "miss-tag";
     miss.textContent = "Mask missed";
     li.append(canvas, masks, num, box, miss);
+    if (p.blank) {
+      li.classList.add("note");
+      box.setAttribute("aria-label", `Include note page ${i + 1}`);
+      const tag = document.createElement("span");
+      tag.className = "note-tag";
+      tag.textContent = "Notes";
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "note-del";
+      del.textContent = "×";
+      del.title = "Remove this note page";
+      del.setAttribute("aria-label", `Remove note page ${i + 1}`);
+      del.onclick = (ev) => { ev.stopPropagation(); removeNotePage(p.key); };
+      li.append(tag, del);
+    }
     li.onclick = () => selectPage(state.pages.indexOf(p));
     li.ondragstart = (ev) => { dragKey = p.key; li.classList.add("dragging"); ev.dataTransfer.effectAllowed = "move"; };
     li.ondragend = () => { dragKey = null; li.classList.remove("dragging"); clearDropMarks(); };
@@ -358,6 +389,106 @@ function applyRange(text) {
   state.pages.forEach((p, i) => { p.include = wanted.has(i + 1); });
   renderThumbs();
   drawSheetPreview();
+}
+
+// ------------------------------------------------------------------ note pages
+// A note page is a blank page added after a slide. It takes a slide's place on the sheet (the size of the slide it
+// follows) and prints with the sheet's note style: blank, ruled lines or a dot grid. Pages are only kept for this
+// session, like zones; the export draws them as vectors (engine.js).
+let noteSeq = 1;
+let noteKey = "";
+/** The slide nearest to page i (itself, else the closest before, else after), for things only a slide can show. */
+function nearestSlide(i) {
+  for (let k = i; k >= 0; k--) if (state.pages[k] && !state.pages[k].blank) return state.pages[k];
+  return state.pages.slice(i + 1).find((p) => !p.blank) || null;
+}
+
+/** Draw a note page onto a canvas as it will print: its slot's frame and lines, at the scale of the current layout. */
+function drawNotePage(ctx, w, h, size) {
+  const g = resolveLayout(state.settings);
+  const pl = placeOnSheet(0, size[0], size[1], g);
+  const k = w / pl.width;
+  const H = pl.height;
+  ctx.save();
+  for (const d of notePageDecor({ x: 0, y: 0, width: pl.width, height: H }, g)) {
+    ctx.strokeStyle = `rgb(${Math.round(d.g * 255)} ${Math.round(d.g * 255)} ${Math.round(d.g * 255)})`;
+    if (d.t === "rect") {
+      ctx.lineWidth = Math.max(1, d.lw * k * 1.5);
+      const i = ctx.lineWidth / 2;
+      ctx.beginPath();
+      ctx.roundRect(i, i, w - 2 * i, h - 2 * i, d.r * k);
+      ctx.stroke();
+    } else if (d.t === "line") {
+      ctx.lineWidth = Math.max(1, d.w * k * (d.cap ? 1.4 : 1));
+      ctx.lineCap = d.cap || "butt";
+      ctx.setLineDash(d.dash ? d.dash.map((v) => v * k) : []);
+      ctx.beginPath();
+      ctx.moveTo(d.x1 * k, (H - d.y1) * k);
+      ctx.lineTo(d.x2 * k, (H - d.y2) * k);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** What a note page's drawing depends on: when it changes, the note thumbnails and preview are drawn again. */
+function notePageKey() {
+  const s = state.settings;
+  return [s.notesFillStyle, chosenPreset(s).id, s.rows, s.cols, s.paper, s.margin, s.orientation].join("|");
+}
+function redrawNotePages() {
+  const key = notePageKey();
+  if (key === noteKey) return;
+  noteKey = key;
+  for (const p of state.pages) {
+    if (!p.blank) continue;
+    const canvas = thumbCanvases.get(p.key);
+    if (canvas?.dataset.done) renderPage(p.source, 0, { width: 220, canvas });
+    if (baseCache.key === p.key) baseCache.key = null;
+  }
+  if (curPage()?.blank) schedulePreview();
+}
+
+/** Add a note page after the selected page, and select it. */
+function insertNotePage() {
+  const after = curPage();
+  if (!after) return;
+  const id = `n${noteSeq++}`;
+  const size = [...after.size];
+  const page = { source: { id, kind: "blank", name: "Note page", pageCount: 1, pageSizes: [size] }, index: 0, size, include: true, key: `${id}:0`, blank: true };
+  page.source.draw = (ctx, w, h) => drawNotePage(ctx, w, h, size);
+  state.pages.splice(state.current + 1, 0, page);
+  renderThumbs();
+  drawSheetPreview();
+  selectPage(state.current + 1);
+}
+
+function removeNotePage(key) {
+  const i = state.pages.findIndex((p) => p.key === key);
+  if (i < 0 || !state.pages[i].blank) return;
+  const canvas = thumbCanvases.get(key);
+  if (canvas) canvas.width = canvas.height = 0;
+  thumbCanvases.delete(key);
+  if (baseCache.key === key) Object.assign(baseCache, { key: null, width: 0, img: null, boxes: null });
+  state.pages.splice(i, 1);
+  const cur = state.current > i ? state.current - 1 : Math.min(state.current, state.pages.length - 1);
+  renderThumbs();
+  drawSheetPreview();
+  selectPage(cur);
+  document.querySelector(".thumb.current input")?.focus({ preventScroll: true });
+}
+
+/** Editing, masks and Compare are for slides: off on a note page. */
+function syncNoteTools() {
+  const note = !!curPage()?.blank;
+  if (note && editor.open) openEditor(false);
+  if (note && state.logoMode) setLogoMode(false);
+  for (const id of ["#edit-btn", "#logo-btn", "#compare-btn"]) {
+    const b = $(id);
+    b.dataset.title ??= b.title;
+    b.disabled = note;
+    b.title = note ? "Not for note pages" : b.dataset.title;
+  }
 }
 
 // ------------------------------------------------------------------ preview
@@ -427,10 +558,11 @@ async function updatePreview() {
     const base = await baseImage(page, width);
     if (ctl.signal.aborted) return;
     const t0 = performance.now();
-    const msg = filterMessage(page, state.settings.filters, base.width, baseCache.key === page.key ? baseCache.boxes : null);
-    const img = needsWork(msg) ? await pool.run(base, msg, { signal: ctl.signal, urgent: true }) : base;
+    // a note page prints as drawn: no style, mask or zone touches it
+    const msg = page.blank ? null : filterMessage(page, state.settings.filters, base.width, baseCache.key === page.key ? baseCache.boxes : null);
+    const img = msg && needsWork(msg) ? await pool.run(base, msg, { signal: ctl.signal, urgent: true }) : base;
     if (ctl.signal.aborted) return;
-    if (img.maskShifts && storeShifts(page.key, msg.masks, img.maskShifts)) { positionLogoBox(); drawThumbMasks(page); syncLogoBar(); }
+    if (img.maskShifts && msg && storeShifts(page.key, msg.masks, img.maskShifts)) { positionLogoBox(); drawThumbMasks(page); syncLogoBar(); }
     $("#preview").dataset.filterMs = String(Math.round(performance.now() - t0)); // wait + filter, as the user sees it
     $("#preview").dataset.workMs = String(Math.round(img.filterMs ?? 0)); // the filter alone
     Object.assign(shownCache, { key: page.key, width, img });
@@ -470,6 +602,7 @@ function selectPage(i) {
   updatePageLabel();
   editor.selected = null;
   editor.hint = "";
+  syncNoteTools();
   syncEditor();
   syncLogoBar();
   positionLogoBox();
@@ -479,7 +612,7 @@ function selectPage(i) {
 
 function updatePageLabel() {
   const p = state.pages[state.current];
-  $("#page-label").textContent = p ? `Page ${state.current + 1} of ${state.pages.length}` : "";
+  $("#page-label").textContent = p ? `${p.blank ? "Note page" : "Page"} ${state.current + 1} of ${state.pages.length}` : "";
 }
 
 // ------------------------------------------------------------------ presets
@@ -505,7 +638,7 @@ function renderPresetCards() {
 async function refreshPresetThumbs() {
   presetAbort?.abort();
   const ctl = presetAbort = new AbortController();
-  const page = state.pages[state.current];
+  const page = nearestSlide(state.current);
   if (!page || !pool) return;
   try {
     const { ctx, canvas } = await renderPage(page.source, page.index, { width: 360 });
@@ -548,13 +681,20 @@ function syncControls() {
   $("#margin-out").textContent = `${Number(s.margin).toFixed(1)} mm on every side`;
   $("#cut-lines").checked = s.cutLines;
   $("#page-numbers").checked = s.pageNumbers;
+  $("#slide-numbers").checked = s.slideNumbers;
+  $("#num-opts").hidden = !s.slideNumbers;
+  if (document.activeElement !== $("#num-start")) $("#num-start").value = s.slideNumStart;
+  $("#num-pos").value = s.slideNumPos;
+  document.querySelectorAll("#num-style [data-numstyle]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.numstyle === s.slideNumStyle)));
   syncLayoutMode();
+  syncSetups();
   $("#dpi").value = s.dpi;
   $("#dpi-out").textContent = `${s.dpi} (${s.dpi < 160 ? "fast, smaller file" : s.dpi >= 250 ? "sharpest" : "balanced"})`;
 }
 
 function bindControls() {
   renderPresetCards();
+  bindSetups();
   document.querySelectorAll("[data-filter]").forEach((cb) => {
     cb.onchange = () => {
       const f = new Set(state.settings.filters);
@@ -573,6 +713,16 @@ function bindControls() {
   $("#margin").oninput = (e) => update({ margin: Number(e.target.value) }, { preview: false });
   $("#cut-lines").onchange = (e) => update({ cutLines: e.target.checked }, { preview: false });
   $("#page-numbers").onchange = (e) => update({ pageNumbers: e.target.checked }, { preview: false });
+  $("#slide-numbers").onchange = (e) => update({ slideNumbers: e.target.checked }, { preview: false });
+  $("#num-start").oninput = (e) => {
+    const v = Number(e.target.value);
+    e.target.setCustomValidity(Number.isInteger(v) && v >= 0 && v <= 9999 ? "" : "Use a whole number from 0 to 9999.");
+    if (e.target.value !== "" && !e.target.validationMessage) update({ slideNumStart: v }, { preview: false });
+  };
+  $("#num-start").onchange = (e) => { if (e.target.validationMessage) e.target.reportValidity(); };
+  $("#num-pos").onchange = (e) => update({ slideNumPos: NUM_CORNERS.includes(e.target.value) ? e.target.value : "br" }, { preview: false });
+  document.querySelectorAll("#num-style [data-numstyle]").forEach((b) => { b.onclick = () => update({ slideNumStyle: b.dataset.numstyle }, { preview: false }); });
+  $("#add-note").onclick = insertNotePage;
   $("#dpi").oninput = (e) => update({ dpi: Number(e.target.value) });
 
   $("#prev-page").onclick = () => selectPage(state.current - 1);
@@ -1030,6 +1180,7 @@ function patchMask(id, patch) {
 
 /** The pages a mask is applied to: every page but those set to Original or to skip the logo masks. */
 function masked(page) {
+  if (page.blank) return false;
   const e = state.pageEdits[page.key];
   return !(e?.skipLogoRemoval || e?.invertMode === "keep-original");
 }
@@ -1205,6 +1356,7 @@ async function runTracking() {
   for (let k = 0; k < n; k++) {
     const page = state.pages[(state.current + k) % n];
     if (!page) return;
+    if (page.blank) continue;
     const todo = follow.map((m, i) => [m, tpls[i]]).filter(([m, t]) => t && !knownShift(page.key, m));
     if (!todo.length) continue;
     for (const [m, t] of todo) {
@@ -1393,6 +1545,12 @@ function sheetNodes(g, aspect, { mini = false } = {}) {
     const t = svgEl("text", { class: "sheet-num", x: pl.x + pl.width / 2, y: H - pl.y - pl.height / 2 + size * 0.36, "text-anchor": "middle", "font-size": size, "font-family": "system-ui", "font-weight": mini ? 600 : null });
     t.textContent = String(k + 1);
     nodes.push(t);
+    if (!mini && g.slideNums) {
+      for (const d of slideNumberDecor(pl, g.slideNums.start + k, g.slideNums)) {
+        if (d.t === "rect") nodes.push(svgEl("rect", { class: "sheet-badge", x: d.x, y: H - d.y - d.h, width: d.w, height: d.h, rx: d.r, ...px(1) }));
+        else { const n = svgEl("text", { class: d.badge || g.slideNums.style === "pill" ? "sheet-badge-num" : "sheet-badge-num plain", x: d.x, y: H - d.y, "font-size": d.size, "font-family": "Helvetica, Arial, sans-serif" }); n.textContent = d.text; nodes.push(n); }
+      }
+    }
   }
   return nodes;
 }
@@ -1489,17 +1647,21 @@ function drawSheetPreview() {
   svg.replaceChildren(...sheetNodes(g, aspect));
   svg.setAttribute("aria-label", `Sheet layout preview: ${g.preset.name}${g.preset.hasNotes ? `, ${g.fill === "blank" ? "blank" : g.fill === "dots" ? "dot grid" : "ruled"} note space` : ""}`);
   const sheets = Math.ceil(included.length / g.per);
-  $("#sheet-caption").textContent = `${g.preset.custom ? g.preset.name : `${g.preset.badge} ${g.preset.name}`} · ${included.length} slide${included.length === 1 ? "" : "s"} → ${sheets} sheet${sheets === 1 ? "" : "s"} · ${s.paper === "a4" ? "A4" : "Letter"} ${g.preset.orientation}`;
-  updateSavings(included.length, g.per);
+  const notes = included.filter((p) => p.blank).length, slides = included.length - notes;
+  const what = `${slides} slide${slides === 1 ? "" : "s"}${notes ? ` + ${notes} note page${notes === 1 ? "" : "s"}` : ""}`;
+  $("#sheet-caption").textContent = `${g.preset.custom ? g.preset.name : `${g.preset.badge} ${g.preset.name}`} · ${what} → ${sheets} sheet${sheets === 1 ? "" : "s"} · ${s.paper === "a4" ? "A4" : "Letter"} ${g.preset.orientation}`;
+  updateSavings(slides, g.per, notes);
+  syncLayoutMode();
+  redrawNotePages();
 }
 
 /** "64 slides → 8 A4 sheets • 88% paper saved • ~₹112 saved (at ₹2/page)", live as pages and layouts change. */
-function updateSavings(active, per) {
+function updateSavings(active, per, notes = 0) {
   const s = state.settings;
-  const { sheetsNeeded, sheetsSaved, percentSaved, moneySaved } = paperSavings(active, per, s.costPerPage);
+  const { sheetsNeeded, sheetsSaved, percentSaved, moneySaved } = paperSavings(active, per, s.costPerPage, active + notes);
   const paper = s.paper === "a4" ? "A4" : "Letter";
   const money = (v) => `${s.currency}${s.currency.length > 1 ? " " : ""}${Number(v.toFixed(2)).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-  const parts = [`${active} slide${active === 1 ? "" : "s"} → ${sheetsNeeded} ${paper} sheet${sheetsNeeded === 1 ? "" : "s"}`];
+  const parts = [`${active} slide${active === 1 ? "" : "s"}${notes ? ` + ${notes} note page${notes === 1 ? "" : "s"}` : ""} → ${sheetsNeeded} ${paper} sheet${sheetsNeeded === 1 ? "" : "s"}`];
   if (sheetsSaved > 0) parts.push(`${percentSaved}% paper saved`, `~${money(moneySaved)} saved`);
   else if (s.filters.length) parts.push("Ink-saving mode ON");
   $("#savings-text").textContent = parts.join(" • ");
@@ -1517,7 +1679,8 @@ function syncLayoutMode() {
   $("#custom-opts").hidden = !p.custom;
   // a preset fixes its own reading order; the order choice is for the Custom grid
   $("#order-wrap").hidden = !p.custom || p.slides < 2;
-  $("#notes-bar").hidden = !p.hasNotes;
+  // the note style is for note zones and for note pages
+  $("#notes-bar").hidden = !p.hasNotes && !state.pages.some((x) => x.blank && x.include);
   $("#notes-header-wrap").hidden = !p.hasHeader;
   document.querySelectorAll("#fill-seg [data-fill]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.fill === s.notesFillStyle)));
   $("#notes-header").checked = s.showNotesHeader;
@@ -1595,6 +1758,153 @@ function bindLayoutModes() {
     if (e.target.value !== "" && Number.isFinite(v) && v >= 0 && v <= 1000) update({ costPerPage: v }, opts);
   };
   $("#currency").onchange = (e) => update({ currency: CURRENCIES.includes(e.target.value) ? e.target.value : "₹" }, opts);
+}
+
+// ------------------------------------------------------------------ saved setups
+// A setup is a named set of settings: style, layout, numbers and sharpness (not the price per page). Built-in ones
+// set only what their name promises; the student's own keep everything, in localStorage["setups.v1"].
+const SETUP_KEY = "setups.v1";
+const MAX_SETUPS = 20;
+const SETUP_FIELDS = ["filters", "invert", "preserve", "ink", "paper", "presetId", "rows", "cols", "orientation", "margin", "order", "dpi", "cutLines", "pageNumbers", "notesFillStyle", "showNotesHeader", "slideNumbers", "slideNumStart", "slideNumPos", "slideNumStyle"];
+const BUILT_IN_SETUPS = [
+  { id: "b:8up", name: "8-up revision", s: { filters: ["posterize", "grayscale"], invert: "auto", preserve: true, presetId: "8s-portrait-4x2", margin: 5, cutLines: false, pageNumbers: true, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "br" } },
+  { id: "b:3up", name: "3-up with ruled lines", s: { filters: ["posterize"], invert: "auto", preserve: true, presetId: "3s-wide-side-notes", notesFillStyle: "ruled", showNotesHeader: true, margin: 7.5, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "tl" } },
+  { id: "b:ink", name: "Max ink saving", s: { filters: ["posterize", "grayscale", "threshold"], invert: "auto", preserve: true, ink: "fine" } },
+];
+
+function loadSetups() {
+  let raw = [];
+  try { raw = JSON.parse(localStorage.getItem(SETUP_KEY) || "[]"); } catch (err) { console.warn("Saved setups could not be read.", err); }
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const x of raw.slice(0, MAX_SETUPS)) {
+    const name = cleanSetupName(x?.name);
+    if (!name || !x.s || typeof x.s !== "object" || out.some((o) => sameName(o.name, name)) || BUILT_IN_SETUPS.some((b) => sameName(b.name, name))) continue;
+    out.push({ id: `u:${out.length + 1}:${Date.now().toString(36)}`, name, s: pickSetup(sanitizeSettings(x.s)) });
+  }
+  return out;
+}
+function saveSetups() {
+  try { localStorage.setItem(SETUP_KEY, JSON.stringify(setups.map(({ name, s }) => ({ name, s })))); return true; } catch (err) { console.warn("Setups could not be saved.", err); return false; }
+}
+const cleanSetupName = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 40) : "");
+const sameName = (a, b) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
+const pickSetup = (s) => Object.fromEntries(SETUP_FIELDS.map((k) => [k, Array.isArray(s[k]) ? [...s[k]] : s[k]]));
+const allSetups = () => [...BUILT_IN_SETUPS, ...setups];
+const setupById = (id) => allSetups().find((x) => x.id === id) || null;
+let setups = loadSetups();
+let activeSetup = null; // the setup picked last: it stays shown while the settings still match it
+let setupUndo = null;
+const sameValue = (a, b) => (Array.isArray(a) ? Array.isArray(b) && a.join() === b.join() : a === b);
+/** Whether the settings now are what setup x sets (custom-grid fields only count on a custom grid). */
+function setupMatches(x, s = state.settings) {
+  const custom = (x.s.presetId ?? s.presetId) === "custom";
+  return Object.entries(x.s).every(([k, v]) => (!custom && ["rows", "cols", "orientation", "order"].includes(k)) || sameValue(s[k], v));
+}
+function shownSetup() {
+  if (activeSetup && setupById(activeSetup) && setupMatches(setupById(activeSetup))) return setupById(activeSetup);
+  // the student's own setups fix every setting, so one that matches says more than a built-in that sets only a few
+  return [...setups, ...BUILT_IN_SETUPS].find((x) => setupMatches(x)) || null;
+}
+
+function renderSetups() {
+  const sel = $("#setup-select");
+  const group = (label, list) => {
+    const g = document.createElement("optgroup");
+    g.label = label;
+    g.append(...list.map((x) => new Option(x.name, x.id)));
+    return g;
+  };
+  sel.replaceChildren(new Option("Current settings", ""), group("Built in", BUILT_IN_SETUPS), ...(setups.length ? [group("Yours", setups)] : []));
+  syncSetups();
+}
+function syncSetups() {
+  const shown = shownSetup();
+  $("#setup-select").value = shown?.id || "";
+  const mine = shown && !shown.id.startsWith("b:");
+  const name = cleanSetupName($("#setup-name").value);
+  $("#setup-rename").disabled = !mine || !name || name === shown.name;
+  $("#setup-delete").disabled = !mine;
+  const why = shown && !mine ? "Built-in setups can't be changed" : "Pick one of your setups first";
+  $("#setup-rename").title = mine ? `Rename “${shown.name}” to the name typed above` : why;
+  $("#setup-delete").title = mine ? `Delete “${shown.name}”` : why;
+}
+/** A message under the setups, with Undo when there is something to take back. */
+function setupHint(text, undo = null) {
+  setupUndo = undo;
+  $("#setup-msg").textContent = text;
+  $("#setup-undo").hidden = !undo;
+  $("#setup-hint").hidden = !text;
+}
+
+function applySetup(id) {
+  const x = setupById(id);
+  if (!x) return;
+  const before = { ...state.settings, filters: [...state.settings.filters] };
+  const next = sanitizeSettings({ ...state.settings, ...x.s });
+  if (next.presetId !== "custom") next.lastPresetId = next.presetId;
+  activeSetup = id;
+  update(next, { presets: true });
+  setupHint(`Using “${x.name}”.`, () => { activeSetup = null; update(before, { presets: true }); setupHint(""); });
+}
+
+function saveSetup() {
+  const input = $("#setup-name");
+  const name = cleanSetupName(input.value);
+  if (!name) { setupHint("Type a name for this setup first."); input.focus(); return; }
+  if (BUILT_IN_SETUPS.some((b) => sameName(b.name, name))) { setupHint(`“${name}” is a built-in setup. Pick another name.`); return; }
+  const old = setups.find((x) => sameName(x.name, name));
+  if (!old && setups.length >= MAX_SETUPS) { setupHint(`You can keep ${MAX_SETUPS} setups. Delete one to save another.`); return; }
+  const prev = setups.map((x) => ({ ...x }));
+  const s = pickSetup(state.settings);
+  if (old) setups = setups.map((x) => (x === old ? { ...x, name, s } : x));
+  else setups = [...setups, { id: `u:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 6)}`, name, s }];
+  activeSetup = old?.id || setups[setups.length - 1].id;
+  const ok = saveSetups();
+  input.value = "";
+  renderSetups();
+  setupHint(ok ? `${old ? "Updated" : "Saved"} “${name}”.` : "Saved for now, but this browser won't keep it after you leave.", ok ? () => { setups = prev; saveSetups(); renderSetups(); setupHint(""); } : null);
+}
+
+function renameSetup() {
+  const x = shownSetup();
+  const name = cleanSetupName($("#setup-name").value);
+  if (!x || x.id.startsWith("b:") || !name) return;
+  if (allSetups().some((o) => o !== x && sameName(o.name, name))) { setupHint(`There is already a setup called “${name}”.`); return; }
+  const oldName = x.name;
+  setups = setups.map((o) => (o === x ? { ...o, name } : o));
+  activeSetup = x.id;
+  saveSetups();
+  $("#setup-name").value = "";
+  renderSetups();
+  setupHint(`Renamed “${oldName}” to “${name}”.`, () => { setups = setups.map((o) => (o.id === x.id ? { ...o, name: oldName } : o)); saveSetups(); renderSetups(); setupHint(""); });
+}
+
+function deleteSetup() {
+  const x = shownSetup();
+  if (!x || x.id.startsWith("b:")) return;
+  const at = setups.indexOf(x);
+  setups = setups.filter((o) => o !== x);
+  if (activeSetup === x.id) activeSetup = null;
+  saveSetups();
+  renderSetups();
+  setupHint(`Deleted “${x.name}”. Your settings stay as they are.`, () => { setups = [...setups.slice(0, at), x, ...setups.slice(at)]; activeSetup = x.id; saveSetups(); renderSetups(); setupHint(""); });
+}
+
+function bindSetups() {
+  renderSetups();
+  $("#setup-select").onchange = (e) => {
+    if (e.target.value) applySetup(e.target.value);
+    else syncSetups(); // "Current settings" is not something to switch to
+  };
+  $("#setup-save").onclick = saveSetup;
+  $("#setup-name").oninput = syncSetups;
+  $("#setup-name").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); saveSetup(); } };
+  $("#setup-rename").onclick = renameSetup;
+  $("#setup-delete").onclick = deleteSetup;
+  $("#setup-undo").onclick = () => { const u = setupUndo; setupUndo = null; u?.(); };
+  // another tab changed the setups: show the same list here
+  addEventListener("storage", (e) => { if (e.key === SETUP_KEY) { setups = loadSetups(); renderSetups(); } });
 }
 
 // ------------------------------------------------------------------ export

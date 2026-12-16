@@ -1,10 +1,10 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { isLightPage } from "./filters.js?v=d3a8542ad5";
-import { shiftMask, zoneRegions } from "./zones.js?v=d3a8542ad5";
-import { placeMasks } from "./track.js?v=d3a8542ad5";
-import { capViewport, jpegQuality, marginPt, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slotDecor, isMobileDevice } from "./layout.js?v=d3a8542ad5";
+import { isLightPage } from "./filters.js?v=dd91585d53";
+import { shiftMask, zoneRegions } from "./zones.js?v=dd91585d53";
+import { placeMasks } from "./track.js?v=dd91585d53";
+import { capViewport, jpegQuality, marginPt, notePageDecor, pickPipeline, placeOnSheet, renderScale, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=dd91585d53";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -258,8 +258,23 @@ async function imageBoxes(page, viewport, intent) {
 }
 
 /** Render one page to an opaque white canvas. Returns { canvas, ctx, rotation, imageBoxes } (imageBoxes only with images: true). */
+/** A note page added in the app: white, with whatever its draw(ctx, w, h) adds (its lines or dots). */
+function renderBlank(source, { scale = 1, width = null, canvas = null }) {
+  const [pw, ph] = source.pageSizes[0];
+  const cap = capViewport(pw * (width ? width / pw : scale), ph * (width ? width / pw : scale));
+  canvas ??= document.createElement("canvas");
+  canvas.width = Math.max(1, cap.w);
+  canvas.height = Math.max(1, cap.h);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true, alpha: false });
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  source.draw?.(ctx, canvas.width, canvas.height);
+  return { ctx, canvas, imageBoxes: [] };
+}
+
 export async function renderPage(source, pageIndex, { scale = 1, width = null, canvas = null, intent = "display", images = false } = {}) {
   if (source.kind === "image") return renderImage(source, { scale, width, canvas });
+  if (source.kind === "blank") return renderBlank(source, { scale, width, canvas });
   const page = await source.doc.getPage(pageIndex + 1);
   const base = page.getViewport({ scale: 1 });
   let viewport = page.getViewport({ scale: width ? width / base.width : scale });
@@ -290,7 +305,7 @@ export class FilterPool {
     for (let i = 0; i < size; i++) this.#spawn();
   }
   #spawn() {
-    const w = new Worker(new URL("./filter-worker.js?v=d3a8542ad5", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./filter-worker.js?v=dd91585d53", import.meta.url), { type: "module" });
     w.onmessage = (e) => {
       const job = this.busy.get(w);
       this.busy.delete(w);
@@ -398,7 +413,7 @@ function editFor(settings, page) {
 export async function exportPdf(pages, settings, { pool, onProgress = () => {}, signal } = {}) {
   const { rows, cols } = settings;
   if (settings.presetId === "custom" && (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1)) throw new Error(`Invalid layout: ${rows} × ${cols} slides per sheet`);
-  const anyEdits = pages.some((p) => hasEdit(editFor(settings, p)));
+  const anyEdits = pages.some((p) => !isNote(p) && hasEdit(editFor(settings, p)));
   let pipeline = pickPipeline(settings.filters, settings.preserve, anyEdits);
   let libs = null;
   if (pipeline === "vector") {
@@ -408,7 +423,7 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
 
   const out = await PDFDocument.create();
   const geom = resolveLayout(settings);
-  geom.font = geom.header && geom.preset.hasHeader ? await out.embedFont(StandardFonts.Helvetica) : null;
+  geom.font = (geom.header && geom.preset.hasHeader) || geom.slideNums ? await out.embedFont(StandardFonts.Helvetica) : null;
   const sheets = Math.ceil(pages.length / geom.per);
 
   if (pipeline === "vector") await placeVector(out, pages, libs, settings, geom, { onProgress, signal });
@@ -420,11 +435,25 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
   return { bytes, pipeline, sheets };
 }
 
+const isNote = (page) => page.source.kind === "blank";
+
+/** A note page's slot: its frame and note lines, as vectors. */
+function placeNote(sheetPage, page, k, geom) {
+  const [w, h] = page.source.pageSizes[0];
+  drawShapes(sheetPage, notePageDecor(placeOnSheet(k, w, h, geom), geom), geom);
+}
+
+/** Numbers the slides of an export in print order; note pages get none and do not count. */
+function slideCounter(geom) {
+  let n = geom.slideNums ? geom.slideNums.start : 0;
+  return (sheetPage, pl) => { if (geom.slideNums) drawShapes(sheetPage, slideNumberDecor(pl, n++, geom.slideNums), geom); };
+}
+
 /** pdf-lib copies of every source used, or null when one of them is encrypted. */
 async function loadVectorSources(pages) {
   const libs = new Map();
   for (const { source } of pages) {
-    if (libs.has(source.id) || source.kind === "image") continue;
+    if (libs.has(source.id) || source.kind === "image" || source.kind === "blank") continue;
     const lib = await PDFDocument.load(source.bytes, { ignoreEncryption: true });
     if (lib.isEncrypted) return null;
     libs.set(source.id, lib);
@@ -436,14 +465,20 @@ async function loadVectorSources(pages) {
 async function placeVector(out, pages, libs, settings, geom, { onProgress, signal }) {
   const per = geom.per;
   const invert = settings.filters.includes("invert");
+  const number = slideCounter(geom);
   let sheetPage = null;
   for (let n = 0; n < pages.length; n++) {
     if (signal?.aborted) throw abortError("Export cancelled");
     const { source, index } = pages[n];
     const k = n % per;
     if (k === 0) sheetPage = newSheet(out, geom);
+    if (source.kind === "blank") {
+      placeNote(sheetPage, pages[n], k, geom);
+      if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
+      continue;
+    }
     if (source.kind === "image") {
-      await placeImageVector(out, sheetPage, source, k, settings, geom, invert);
+      number(sheetPage, await placeImageVector(out, sheetPage, source, k, settings, geom, invert));
       if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
       continue;
     }
@@ -463,6 +498,7 @@ async function placeVector(out, pages, libs, settings, geom, { onProgress, signa
     const anchor = { 0: [pl.x, pl.y], 90: [pl.x, pl.y + pl.height], 180: [pl.x + pl.width, pl.y + pl.height], 270: [pl.x + pl.width, pl.y] }[rot];
     sheetPage.drawPage(embedded, { x: anchor[0], y: anchor[1], width: embedded.width * fit, height: embedded.height * fit, rotate: degrees(-rot) });
     drawDecor(sheetPage, pl, geom);
+    number(sheetPage, pl);
     if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
   }
 }
@@ -489,6 +525,7 @@ async function placeImageVector(out, sheetPage, source, k, settings, geom, inver
   }
   if (settings.masks?.length) drawMasks(sheetPage, await vectorShifts(source, 0, settings), settings, (u, v) => [pl.x + u * pl.width, pl.y + (1 - v) * pl.height]);
   drawDecor(sheetPage, pl, geom);
+  return pl;
 }
 
 /** The part of the page a viewer shows: CropBox clipped to MediaBox, as pdf.js renders it. */
@@ -578,12 +615,21 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
   const q = jpegQuality(settings.dpi);
   const work = document.createElement("canvas");
   const encode = document.createElement("canvas");
-  const inFlight = []; // filtered images, in page order
+  const inFlight = []; // filtered images (or note pages), in page order
+  const number = slideCounter(geom);
   let placed = 0;
   let sheetPage = null;
   const placeNext = async () => {
     const img = await inFlight.shift();
     if (signal?.aborted) throw abortError("Export cancelled");
+    if (img.note) {
+      const k = placed % per;
+      if (k === 0) sheetPage = newSheet(out, geom);
+      placeNote(sheetPage, img.note, k, geom);
+      placed++;
+      onProgress({ done: placed, total: pages.length, stage: "Processing pages" });
+      return;
+    }
     encode.width = img.width;
     encode.height = img.height;
     encode.getContext("2d").putImageData(img, 0, 0);
@@ -594,6 +640,7 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
     const pl = placeOnSheet(k, im.width, im.height, geom);
     sheetPage.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
     drawDecor(sheetPage, pl, geom);
+    number(sheetPage, pl);
     placed++;
     onProgress({ done: placed, total: pages.length, stage: "Processing pages" });
     if (k === per - 1) await new Promise((r) => setTimeout(r, 0)); // let the page breathe between sheets
@@ -602,6 +649,7 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
     for (const page of pages) {
       const { source, index } = page;
       if (signal?.aborted) throw abortError("Export cancelled");
+      if (isNote(page)) { inFlight.push(Promise.resolve({ note: page })); continue; } // drawn as vectors, never rendered
       const keepImages = settings.preserve && settings.filters.includes("invert");
       const { ctx, canvas, imageBoxes: boxes } = await renderPage(source, index, { scale, canvas: work, intent: "print", images: keepImages });
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -641,9 +689,9 @@ function drawShapes(page, shapes, geom) {
       page.drawLine({ start: { x: d.x1, y: d.y1 }, end: { x: d.x2, y: d.y2 }, thickness: d.w, color, dashArray: d.dash || undefined, lineCap: d.cap === "round" ? LineCapStyle.Round : undefined });
     } else if (d.t === "rect" && d.r) {
       // rounded corners: an SVG path whose origin is the top-left corner (pdf-lib flips its y axis)
-      page.drawSvgPath(roundedRectPath(d.w, d.h, d.r), { x: d.x, y: d.y + d.h, borderColor: color, borderWidth: d.lw });
+      page.drawSvgPath(roundedRectPath(d.w, d.h, d.r), { x: d.x, y: d.y + d.h, borderColor: color, borderWidth: d.lw, color: d.bg != null ? rgb(d.bg, d.bg, d.bg) : undefined });
     } else if (d.t === "rect") {
-      page.drawRectangle({ x: d.x, y: d.y, width: d.w, height: d.h, borderColor: color, borderWidth: d.lw });
+      page.drawRectangle({ x: d.x, y: d.y, width: d.w, height: d.h, borderColor: color, borderWidth: d.lw, color: d.bg != null ? rgb(d.bg, d.bg, d.bg) : undefined });
     } else if (d.t === "text" && geom.font) {
       page.drawText(d.text, { x: d.x, y: d.y, size: d.size, font: geom.font, color });
     }

@@ -1,6 +1,6 @@
 // Organize PDF: reorder, rotate, delete, duplicate, insert blank pages, combine files. Undo/redo.
 import { PDFDocument, degrees } from "../../vendor/pdf-lib.esm.min.js";
-import { $, el, ICON, Thumbs, actionPanel, checkAbort, deliver, escapeHtml, formatBytes, libDoc, moveItem, nextToolsHtml, openPdfs, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=d3a8542ad5";
+import { $, el, ICON, Thumbs, actionPanel, checkAbort, deliver, escapeHtml, formatBytes, libDoc, moveItem, nextToolsHtml, openPdfs, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=dd91585d53";
 
 let items = []; // { id, src, index, rot, blank?: [w, h] }
 let sel = new Set();

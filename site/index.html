@@ -23,10 +23,10 @@
   <meta property="og:image:alt" content="A dark handwritten lecture slide turned into a clean white printable page by HipedUp">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/app.css?v=d3a8542ad5">
-  <link rel="stylesheet" href="css/tools.css?v=d3a8542ad5">
+  <link rel="stylesheet" href="css/app.css?v=dd91585d53">
+  <link rel="stylesheet" href="css/tools.css?v=dd91585d53">
   <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "Organization", "@id": "https://hipedup.com/#organization", "name": "HipedUp", "url": "https://hipedup.com/", "logo": "https://hipedup.com/icons/icon-512.png", "alternateName": ["Hiped Up", "Hipedup", "HypedUp", "Hyped Up PDF"]}, {"@type": "WebSite", "@id": "https://hipedup.com/#website", "name": "HipedUp", "url": "https://hipedup.com/", "publisher": {"@id": "https://hipedup.com/#organization"}, "inLanguage": "en", "alternateName": ["Hiped Up", "Hipedup", "HypedUp", "Hyped Up PDF"]}, {"@type": "WebApplication", "@id": "https://hipedup.com/#app", "name": "HipedUp", "url": "https://hipedup.com/", "description": "Turn dark lecture slides into white, ink-saving PDFs. Smart invert, clean backgrounds, logo removal and up to 8 slides per page. Free, nothing uploaded.", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Any (runs in a web browser)", "browserRequirements": "Requires JavaScript and a modern web browser", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Smart invert for dark slides", "Clear background", "Black & White and Grayscale modes", "Keeps diagrams and highlights", "Logo and watermark removal", "1, 2, 4, 6 or 8 slides per page", "Merge several PDFs", "Reorder and remove pages", "Per-page brightness and contrast", "Cut lines and page numbers", "Note-taking sheets with ruled lines or a dot grid", "Question practice sheets with rough-work space", "Photos and screenshots alongside PDFs", "Protect areas to keep diagrams exactly as they are", "A4 or Letter, portrait or landscape", "Files are processed in the browser and never uploaded"], "image": "https://hipedup.com/icons/og-image.png", "publisher": {"@id": "https://hipedup.com/#organization"}, "alternateName": ["Hiped Up", "Hipedup", "HypedUp", "Hyped Up PDF"]}]}</script>
-  <script type="module" src="js/app.js?v=d3a8542ad5"></script>
+  <script type="module" src="js/app.js?v=dd91585d53"></script>
 </head>
 <body>
   <header class="topbar">
@@ -122,7 +122,7 @@
         <li><h3>Smart invert</h3><p>Black backgrounds turn white and light text turns dark. Pages that are already white are left as they are, and you can switch inverting off for white PDFs and still save ink with Grayscale or Black &amp; White.</p></li>
         <li><h3>Clear background</h3><p>Grey haze and faint clutter wash out to clean paper. Coloured pen and highlighter ink is deepened so it still prints.</p></li>
         <li><h3>Black &amp; White</h3><p>Crisp, toner-friendly output from adaptive thresholding. Choose fine, standard or bold ink.</p></li>
-        <li><h3>Up to 8 per page</h3><p>A4 or Letter, portrait or landscape, margins from 2.5 to 10 mm, and optional cut lines and page numbers.</p></li>
+        <li><h3>Up to 8 per page</h3><p>A4 or Letter, portrait or landscape, margins from 2.5 to 10 mm, with optional cut lines, sheet numbers and slide numbers. Add a blank note page after any slide, and save your favourite settings as a setup.</p></li>
         <li><h3>Notes and practice sheets</h3><p>Note-Taking puts 3 or 4 slides beside ruled lines or a dot grid. Question Practice leaves rough-work space under every question.</p></li>
         <li><h3>Photos and screenshots</h3><p>Add JPG, PNG or WebP images, or paste a screenshot, and print them together with your PDFs.</p></li>
       </ul>
@@ -160,9 +160,10 @@
           <button class="link" id="select-all" type="button">All</button>
           <button class="link" id="select-none" type="button">None</button>
           <input id="range-input" class="range-input" type="text" placeholder="e.g. 1-5, 8" aria-label="Pages to include">
+          <button class="btn btn-ghost small" id="add-note" type="button" title="Add a blank page for notes after the selected page. It prints in the note style you pick under Print layout.">+ Note page</button>
         </div>
         <ol id="thumbs" class="thumbs"></ol>
-        <p class="hint">Click a page to preview it, untick to leave it out, and drag to reorder.</p>
+        <p class="hint">Click a page to preview it, untick to leave it out, and drag to reorder. Add a note page to leave room to write after a slide.</p>
       </aside>
 
       <section class="stage" aria-label="Preview">
@@ -262,6 +263,21 @@
       </section>
 
       <aside class="panel settings" aria-label="Settings">
+        <div class="setups" role="group" aria-label="Setups">
+          <label class="setup-pick">Setup <select id="setup-select"></select></label>
+          <details class="setup-manage">
+            <summary>Save, rename or delete</summary>
+            <div class="setup-row">
+              <input id="setup-name" type="text" maxlength="40" placeholder="Name, e.g. Exam revision" aria-label="Setup name" autocomplete="off">
+              <button class="btn btn-ghost small" id="setup-save" type="button" title="Save the current settings under this name">Save</button>
+            </div>
+            <div class="setup-row">
+              <button class="link" id="setup-rename" type="button">Rename</button>
+              <button class="link" id="setup-delete" type="button">Delete</button>
+            </div>
+          </details>
+          <p class="setup-hint" id="setup-hint" hidden><span id="setup-msg" role="status"></span> <button class="link" id="setup-undo" type="button" hidden>Undo</button></p>
+        </div>
         <h2>Style</h2>
         <div class="seg invert-seg" id="invert-seg" role="radiogroup" aria-label="Invert pages">
           <span class="seg-label">Invert</span>
@@ -323,7 +339,19 @@
           <label id="order-wrap">Order <select id="order"><option value="horizontal">Across, then down</option><option value="vertical">Down, then across</option></select></label>
           <label>Margin <input id="margin" type="range" min="2.5" max="10" step="0.5"><output id="margin-out"></output></label>
           <label class="check"><input type="checkbox" id="cut-lines"> Cut lines between slides</label>
-          <label class="check"><input type="checkbox" id="page-numbers"> Page numbers</label>
+          <label class="check" title="“1 / 12” at the bottom of every sheet"><input type="checkbox" id="page-numbers"> Sheet numbers</label>
+          <label class="check" title="A number on every slide, counted from the start value"><input type="checkbox" id="slide-numbers"> Slide numbers</label>
+          <div class="num-opts" id="num-opts" hidden>
+            <div class="row2">
+              <label>Start at <input id="num-start" type="number" min="0" max="9999" step="1" inputmode="numeric"></label>
+              <label>Corner <select id="num-pos"><option value="tl">Top left</option><option value="tr">Top right</option><option value="bl">Bottom left</option><option value="br">Bottom right</option></select></label>
+            </div>
+            <div class="seg" id="num-style" role="radiogroup" aria-label="Slide number style">
+              <span class="seg-label">Style</span>
+              <button type="button" role="radio" data-numstyle="plain" title="Small grey digits">Plain</button>
+              <button type="button" role="radio" data-numstyle="pill" title="Digits on a small white badge: easy to read on any slide">Badge</button>
+            </div>
+          </div>
           <figure class="sheet-preview"><svg id="sheet-svg" role="img" aria-label="Sheet layout preview"></svg><figcaption id="sheet-caption"></figcaption></figure>
         </details>
 

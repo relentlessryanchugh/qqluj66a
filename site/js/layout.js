@@ -181,6 +181,7 @@ export function resolveLayout(s, preset = chosenPreset(s)) {
   return {
     preset, per: preset.slides, sheet: sheetSize(s.paper, preset.orientation), marginMm: s.margin,
     fill: NOTE_FILLS.includes(s.notesFillStyle) ? s.notesFillStyle : "ruled", header: s.showNotesHeader !== false, cutLines: !!s.cutLines,
+    slideNums: s.slideNumbers ? { start: Number.isInteger(s.slideNumStart) ? s.slideNumStart : 1, corner: NUM_CORNERS.includes(s.slideNumPos) ? s.slideNumPos : "br", style: NUM_STYLES.includes(s.slideNumStyle) ? s.slideNumStyle : "pill" } : null,
   };
 }
 
@@ -222,18 +223,7 @@ export function sheetDecor(g, { mini = false } = {}) {
       out.push({ t: "line", x1: b.x, y1: top - hh, x2: b.x + b.w, y2: top - hh, w: 0.5, g: 0.75 });
       fillTop = top - hh;
     }
-    // lines and dots stay inside the zone's padding, clear of rounded corners
-    const x0 = b.x + pad, x1 = b.x + b.w - pad;
-    if (g.fill === "ruled") {
-      const sp = RULE_MM * MM * (mini ? 3 : 1); // cards draw every third line, so they still read at card size
-      for (let y = fillTop - sp; y >= b.y + pad * 0.6; y -= sp) out.push({ t: "line", x1: x0, y1: y, x2: x1, y2: y, w: 0.45, g: 0.82, fill: true });
-    } else if (g.fill === "dots") {
-      const sp = DOT_MM * MM * (mini ? 3 : 1);
-      const cols = Math.floor((x1 - x0) / sp);
-      const dx = x0 + (x1 - x0 - cols * sp) / 2;
-      // a zero-length dash with round caps prints as a dot: one short operator per row of dots
-      for (let y = fillTop - sp / 2 - pad * 0.4; y >= b.y + pad * 0.6; y -= sp) out.push({ t: "line", x1: dx, y1: y, x2: dx + cols * sp + 0.01, y2: y, w: 1, g: 0.78, dash: [0, sp], cap: "round", fill: true });
-    }
+    out.push(...noteFill(b, fillTop, g.fill, pad, mini ? 3 : 1));
   }
   if (g.cutLines) {
     for (const c of g.preset.cuts) {
@@ -241,6 +231,63 @@ export function sheetDecor(g, { mini = false } = {}) {
       out.push({ t: "line", x1: a.x, y1: a.y, x2: z.x, y2: z.y, w: 0.4, g: 0.76, dash: [3, 3] });
     }
   }
+  return out;
+}
+
+/**
+ * Ruled lines or a dot grid inside box b (PDF points) below fillTop, kept `pad` clear of the edges so they miss
+ * rounded corners. every: draw every nth line or row (the small cards draw every third, so they still read).
+ */
+function noteFill(b, fillTop, fill, pad, every = 1) {
+  const out = [];
+  const x0 = b.x + pad, x1 = b.x + b.w - pad;
+  if (fill === "ruled") {
+    const sp = RULE_MM * MM * every;
+    for (let y = fillTop - sp; y >= b.y + pad * 0.6; y -= sp) out.push({ t: "line", x1: x0, y1: y, x2: x1, y2: y, w: 0.45, g: 0.82, fill: true });
+  } else if (fill === "dots") {
+    const sp = DOT_MM * MM * every;
+    const cols = Math.floor((x1 - x0) / sp);
+    const dx = x0 + (x1 - x0 - cols * sp) / 2;
+    // a zero-length dash with round caps prints as a dot: one short operator per row of dots
+    for (let y = fillTop - sp / 2 - pad * 0.4; y >= b.y + pad * 0.6; y -= sp) out.push({ t: "line", x1: dx, y1: y, x2: dx + cols * sp + 0.01, y2: y, w: 1, g: 0.78, dash: [0, sp], cap: "round", fill: true });
+  }
+  return out;
+}
+
+/**
+ * A blank note page in a slide's place (pl from placeOnSheet): a faint frame, rounded when the layout's note
+ * boxes are, with the sheet's note style inside (blank, ruled lines or a dot grid) at the same spacing as the
+ * note zones, so it prints like the rest of the sheet.
+ */
+export function notePageDecor(pl, g) {
+  const b = { x: pl.x, y: pl.y, w: pl.width, h: pl.height };
+  const r = g.preset.boxStyle === "rounded" ? Math.min(RADIUS_MM * MM, b.w / 6, b.h / 6) : 0;
+  const pad = Math.min(ZONE_PAD_MM * MM, b.w / 8, b.h / 8);
+  return [{ t: "rect", x: b.x, y: b.y, w: b.w, h: b.h, lw: 0.6, g: 0.75, r, zone: true }, ...noteFill(b, b.y + b.h, g.fill, pad)];
+}
+
+// ------------------------------------------------------------------ slide numbers
+export const NUM_CORNERS = ["tl", "tr", "bl", "br"];
+export const NUM_STYLES = ["plain", "pill"];
+const DIGIT_EM = 0.556; // every digit of Helvetica is 556/1000 em wide, so a number's width is known without the font
+
+/**
+ * Slide number n inside a corner of a placed slide (pl from placeOnSheet), sized to the slide.
+ * style "plain": grey digits; "pill": dark digits on a small white badge, readable on any slide.
+ */
+export function slideNumberDecor(pl, n, { corner = "br", style = "pill" } = {}) {
+  const text = String(n);
+  const size = Math.max(5.5, Math.min(9, pl.height * 0.06));
+  const pill = style === "pill";
+  const padX = pill ? size * 0.45 : 0;
+  const h = pill ? size * 1.4 : size;
+  const w = text.length * DIGIT_EM * size + 2 * padX;
+  const inset = Math.min(1.5 * MM, pl.width * 0.03, pl.height * 0.03);
+  const x = corner[1] === "r" ? pl.x + pl.width - inset - w : pl.x + inset;
+  const y = corner[0] === "t" ? pl.y + pl.height - inset - h : pl.y + inset;
+  const out = pill ? [{ t: "rect", x, y, w, h, lw: 0.5, g: 0.55, r: h / 2, bg: 1, badge: true }] : [];
+  // digits stand about 0.7 em tall on the baseline: centre them in the badge
+  out.push({ t: "text", x: x + padX, y: y + (h - 0.7 * size) / 2, size, g: pill ? 0.12 : 0.3, text, num: true });
   return out;
 }
 
@@ -256,9 +303,10 @@ export function roundedRectPath(w, h, r) {
 }
 
 /** Slides per sheet → sheets and savings, as shown beside the download button. */
-export function paperSavings(activeSlides, slidesPerSheet, costPerPage) {
+export function paperSavings(activeSlides, slidesPerSheet, costPerPage, slots = activeSlides) {
   const per = Math.max(1, slidesPerSheet | 0);
-  const sheetsNeeded = Math.ceil(activeSlides / per);
+  const sheetsNeeded = Math.ceil(slots / per); // note pages take slots too, but are not slides that would have been printed
+  // a sheet per slide is what printing without HipedUp would take
   const sheetsSaved = Math.max(0, activeSlides - sheetsNeeded);
   const percentSaved = activeSlides > 0 ? Math.round((sheetsSaved / activeSlides) * 100) : 0;
   return { sheetsNeeded, sheetsSaved, percentSaved, moneySaved: sheetsSaved * costPerPage };
