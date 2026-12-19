@@ -59,3 +59,40 @@
   .keep-bar p { flex: none; width: 100%; white-space: normal; }
   .switch { min-height: 44px; }
 }
+
+/* ink weight: the slider under the styles, and the close-up */
+.ink { margin: 14px 0 4px; font-size: 13px; }
+.ink label { display: grid; grid-template-columns: 1fr auto; align-items: center; color: var(--ink-2); }
+.ink output { font-weight: 600; color: var(--ink); }
+.ink input { grid-column: 1 / -1; width: 100%; margin: 6px 0 0; accent-color: var(--accent); }
+.ink-marks { display: grid; grid-template-columns: repeat(3, 1fr); font-size: 11.5px; color: var(--muted); }
+.ink-marks span:nth-child(2) { text-align: center; }
+.ink-marks span:nth-child(3) { text-align: right; }
+.ink.off output { font-weight: 400; color: var(--muted); }
+.ink.off input { opacity: .45; }
+.ink-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.ink-pair figure { margin: 0; min-width: 0; }
+.ink-pair canvas { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.ink-pair figcaption { margin-top: 3px; font-size: 11.5px; color: var(--muted); text-align: center; }
+.setups > .link { margin-top: 8px; font-size: 13px; }
+
+/* the order of files and pages */
+.grip { flex: none; width: 12px; height: 18px; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--muted) 1.3px, transparent 1.7px) 0 0 / 6px 6px; }
+.file-chip:has(.grip) { user-select: none; -webkit-user-select: none; } /* a drag would select the names */
+.file-chip.sort-ghost { display: flex; background: var(--card); }
+.file-chip button:disabled { opacity: .35; cursor: default; }
+.page-arrows { position: absolute; inset: 0; pointer-events: none; }
+.page-arrows button { position: absolute; top: calc(50% - 12px); width: 24px; height: 24px; padding: 0 0 2px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent-ink); color: var(--on-accent); box-shadow: 0 0 0 2px var(--card); font-size: 17px; line-height: 1; cursor: pointer; pointer-events: auto; }
+.page-arrows button:first-child { left: -11px; }
+.page-arrows button:last-child { right: -11px; }
+.page-arrows button:disabled { display: none; }
+@media (max-width: 860px) {
+  /* a row of their own under the page, big enough for a thumb */
+  .grip { width: 24px; height: 44px; padding: 13px 6px; background-origin: content-box; background-clip: content-box; }
+  .thumbs { align-items: start; }
+  .thumb.current:not(:only-child) :is(.num, .keep-tag, .note-del) { bottom: 54px; }
+  .thumb.current:not(:only-child) .thumb-masks { height: calc(100% - 54px); }
+  .page-arrows { position: static; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; }
+  .page-arrows button { position: static; width: auto; height: 44px; border-radius: 8px; box-shadow: none; font-size: 22px; }
+  .page-arrows button:disabled { display: grid; opacity: .35; }
+}

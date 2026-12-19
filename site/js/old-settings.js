@@ -51,3 +51,30 @@ export function migrateLayout(s) {
   if (s.layout === "4" && s.orientation !== "landscape") out.templates = { "4-portrait": "p4-stacked" };
   return out;
 }
+
+/** Rows and columns of each Notes Enhancer layout, and the presets that are exactly the same. */
+const ENHANCER_GRID = { "1-large": [1, 1], "2-stacked": [2, 1], "2-side": [1, 2], "3-stacked": [3, 1], "3-feature": [3, 1], "3-side": [1, 3], "4-grid": [2, 2], "4-stacked": [4, 1] };
+const ENHANCER_SAME = {
+  portrait: { "1-large": "1s-classic-center", "2-stacked": "2s-stacked-center", "3-stacked": "3s-3-slide-classic", "3-feature": "3s-large-portrait", "4-grid": "4s-portrait-2x2", "4-stacked": "4s-4-stacked" },
+  landscape: { "1-large": "1s-full-landscape", "2-side": "2s-side-by-side", "3-side": "3s-3-col-strip", "3-feature": "3s-large-landscape", "4-grid": "4s-across-grid" },
+};
+const ENHANCER_FIRST = { portrait: ["1-large", "2-stacked", "3-stacked", "4-stacked"], landscape: ["1-large", "2-side", "3-feature", "4-grid"] };
+
+/**
+ * The Notes Enhancer's saved settings as settings of this page, or null when there are none. What was not saved gets
+ * the value that tool started with. A layout without the same preset becomes the same rows and columns in Custom.
+ */
+export function fromEnhancer(r) {
+  if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+  const between = (v, lo, hi, def) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
+  const orientation = r.orientation === "landscape" ? "landscape" : "portrait", per = [1, 2, 3, 4].includes(r.per) ? r.per : 1;
+  const layout = typeof r.layout === "string" && Object.hasOwn(ENHANCER_GRID, r.layout) && r.layout[0] === String(per) ? r.layout : ENHANCER_FIRST[orientation][per - 1];
+  const same = ENHANCER_SAME[orientation][layout], [rows, cols] = ENHANCER_GRID[layout];
+  return {
+    filters: ["posterize", ...(r.mode === "gray" || r.mode === "bw" ? ["grayscale"] : []), ...(r.mode === "bw" ? ["threshold"] : [])],
+    invert: "auto", preserve: r.preserve !== false, weight: r.weight === "deep" ? "bold" : r.weight === "fine" ? "fine" : "standard",
+    paper: "a4", ...(same ? { presetId: same } : { presetId: "custom", rows, cols, orientation, order: "horizontal" }),
+    margin: between(r.margin, 0, 25, 8), gap: between(r.gap, 0, 20, 5), paperStyle: r.paper, separator: r.separator, dpi: r.dpi,
+    slideNumbers: r.slideNumbers === true, slideNumStart: 1, slideNumPos: "br", slideNumStyle: "hash", pageNumbers: r.pageNumbers === true, pageNumberStyle: "plain",
+  };
+}

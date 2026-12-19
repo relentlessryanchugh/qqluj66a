@@ -14,6 +14,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const home = readFileSync(path.join(SITE, "index.html"), "utf8");
 const BRAND = home.match(/<a class="brand"[\s\S]*?<\/a>/)[0];
 const PILL = home.match(/<span class="privacy-pill"[\s\S]*?<\/span>/)[0];
+const THEME = home.match(/<button class="theme-btn"[\s\S]*?<\/button>/)[0];
 const ANALYTICS = home.match(/<!-- Cloudflare Web Analytics -->[\s\S]*?<!-- End Cloudflare Web Analytics -->/)[0];
 
 const nav = (current) => `<nav class="topnav" aria-label="Main">
@@ -24,6 +25,7 @@ const header = (current) => `<header class="topbar">
     ${BRAND.replace('href="./"', 'href="/"')}
     ${nav(current)}
     ${PILL}
+    ${THEME}
   </header>`;
 const footer = () => `<footer class="site-footer">
     <div class="inner">
@@ -67,6 +69,7 @@ function head({ title, description, url, schema, extraCss = true }) {
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/css/app.css">
   ${extraCss ? '<link rel="stylesheet" href="/css/tools.css">' : ""}
   <script type="application/ld+json">${JSON.stringify(schema)}</script>`;
@@ -258,7 +261,6 @@ const enhancerApp = (t) => `<section class="ne" aria-label="Notes Enhancer">
       <div class="ne-head">
         <button class="icon-btn" id="back" type="button" aria-label="Back to all tools">${line("M19 12H5m0 0 6-6m-6 6 6 6")}</button>
         <h1 id="step-title" tabindex="-1">${esc(t.h1)}</h1>
-        <button class="icon-btn" id="theme" type="button" aria-label="Switch theme">${line("M20 14.5A8.500 8.500 0 1 1 9.500 4 7 7 0 0 0 20 14.5z")}</button>
       </div>
       <ol class="ne-steps" id="stepper" aria-label="Steps"></ol>
 
@@ -363,7 +365,7 @@ function toolPage(t) {
       </div>
     </section>`;
   const related = t.related.map(toolBySlug).filter(Boolean);
-  return `${head({ title: t.title, description: t.description, url, schema })}${enhancer ? '\n  <link rel="stylesheet" href="/css/enhance.css">\n  <script src="/js/theme.js"></script>' : ""}
+  return `${head({ title: t.title, description: t.description, url, schema })}${enhancer ? '\n  <link rel="stylesheet" href="/css/enhance.css">' : ""}
   <script type="module" src="/js/tools/${t.slug}.js"></script>
 </head>
 <body data-tool="${t.slug}">

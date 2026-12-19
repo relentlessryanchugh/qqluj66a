@@ -21,10 +21,11 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/app.css?v=967dddf384">
-  <link rel="stylesheet" href="/css/tools.css?v=967dddf384">
+  <script src="/js/theme.js?v=a7ed2608d6"></script>
+  <link rel="stylesheet" href="/css/app.css?v=a7ed2608d6">
+  <link rel="stylesheet" href="/css/tools.css?v=a7ed2608d6">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"CollectionPage","@id":"https://hipedup.com/tools/#page","name":"Free PDF tools for students","url":"https://hipedup.com/tools/","description":"Merge, split, compress, convert, number, organize, crop and invert PDFs. Free, private, in your browser.","isPartOf":{"@id":"https://hipedup.com/#website"}},{"@type":"ItemList","itemListElement":[{"@type":"ListItem","position":1,"name":"Print Dark Slides","url":"https://hipedup.com/"},{"@type":"ListItem","position":2,"name":"Notes Enhancer","url":"https://hipedup.com/notes-enhancer/"},{"@type":"ListItem","position":3,"name":"Merge PDF","url":"https://hipedup.com/merge-pdf/"},{"@type":"ListItem","position":4,"name":"Split PDF","url":"https://hipedup.com/split-pdf/"},{"@type":"ListItem","position":5,"name":"Compress PDF","url":"https://hipedup.com/compress-pdf/"},{"@type":"ListItem","position":6,"name":"PDF to JPG","url":"https://hipedup.com/pdf-to-jpg/"},{"@type":"ListItem","position":7,"name":"JPG to PDF","url":"https://hipedup.com/jpg-to-pdf/"},{"@type":"ListItem","position":8,"name":"Add Page Numbers","url":"https://hipedup.com/add-page-numbers/"},{"@type":"ListItem","position":9,"name":"Organize PDF","url":"https://hipedup.com/organize-pdf/"},{"@type":"ListItem","position":10,"name":"Crop PDF","url":"https://hipedup.com/crop-pdf/"},{"@type":"ListItem","position":11,"name":"Invert PDF","url":"https://hipedup.com/invert-pdf/"}]}]}</script>
-  <script type="module" src="/js/tools/hub.js?v=967dddf384"></script>
+  <script type="module" src="/js/tools/hub.js?v=a7ed2608d6"></script>
 </head>
 <body>
   <header class="topbar">
@@ -39,6 +40,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Files stay on your device
     </span>
+    <button class="theme-btn" id="theme" type="button" aria-label="Switch between light and dark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg>
+    </button>
   </header>
   <main class="hub">
     <div class="hub-head">

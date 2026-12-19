@@ -1,11 +1,11 @@
 // Runs the preserve detector over the pages, one small render at a time, with the analysis itself in a worker.
-import { FilterPool, readPage, renderPage } from "../engine.js?v=967dddf384";
-import { ANALYSIS_WIDTH, DETECTOR_VERSION } from "../lib/preserve/config.js?v=967dddf384";
-import { readStructure } from "../lib/preserve/structure.js?v=967dddf384";
-import { set, state } from "./store.js?v=967dddf384";
+import { FilterPool, readPage, renderPage } from "../engine.js?v=a7ed2608d6";
+import { ANALYSIS_WIDTH, DETECTOR_VERSION } from "../lib/preserve/config.js?v=a7ed2608d6";
+import { readStructure } from "../lib/preserve/structure.js?v=a7ed2608d6";
+import { set, state } from "./store.js?v=a7ed2608d6";
 
 /** The enhancer's workers: detection and page processing share them. */
-export const pool = new FilterPool(undefined, new URL("./worker.js?v=967dddf384", import.meta.url));
+export const pool = new FilterPool(undefined, new URL("./worker.js?v=a7ed2608d6", import.meta.url));
 
 /** A file's fingerprint, the key its results are cached under for as long as the tab is open. */
 export async function fileHash(src) {

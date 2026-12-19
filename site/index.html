@@ -24,11 +24,12 @@
   <meta property="og:image:alt" content="A dark handwritten lecture slide turned into a clean white printable page by HipedUp">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/app.css?v=967dddf384">
-  <link rel="stylesheet" href="css/tools.css?v=967dddf384">
-  <link rel="stylesheet" href="css/workspace.css?v=967dddf384">
+  <link rel="stylesheet" href="css/app.css?v=a7ed2608d6">
+  <link rel="stylesheet" href="css/tools.css?v=a7ed2608d6">
+  <link rel="stylesheet" href="css/workspace.css?v=a7ed2608d6">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://hipedup.com/#organization","name":"HipedUp","url":"https://hipedup.com/","logo":"https://hipedup.com/icons/icon-512.png","alternateName":["Hiped Up","Hipedup","HypedUp","Hyped Up PDF"]},{"@type":"WebSite","@id":"https://hipedup.com/#website","name":"HipedUp","url":"https://hipedup.com/","publisher":{"@id":"https://hipedup.com/#organization"},"inLanguage":"en","alternateName":["Hiped Up","Hipedup","HypedUp","Hyped Up PDF"]},{"@type":"WebApplication","@id":"https://hipedup.com/#app","name":"HipedUp","url":"https://hipedup.com/","description":"Turn dark lecture slides into white, ink-saving PDFs. Smart invert, clean backgrounds, logo removal and up to 8 slides per page. Free, nothing uploaded.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (runs in a web browser)","browserRequirements":"Requires JavaScript and a modern web browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Smart invert for dark slides","Clear background","Black & White and Grayscale modes","Keeps diagrams and highlights","Logo and watermark removal","1, 2, 4, 6 or 8 slides per page","Merge several PDFs","Reorder and remove pages","Per-page brightness and contrast","Cut lines and page numbers","Note-taking sheets with ruled lines or a dot grid","Question practice sheets with rough-work space","Photos and screenshots alongside PDFs","Protect areas to keep diagrams exactly as they are","A4 or Letter, portrait or landscape","Files are processed in the browser and never uploaded"],"image":"https://hipedup.com/icons/og-image.png","publisher":{"@id":"https://hipedup.com/#organization"},"alternateName":["Hiped Up","Hipedup","HypedUp","Hyped Up PDF"]},{"@type":"FAQPage","@id":"https://hipedup.com/#faq","mainEntity":[{"@type":"Question","name":"How do I print dark PDF slides without wasting ink?","acceptedAnswer":{"@type":"Answer","text":"Open the PDF in HipedUp and keep the default style. Black and dark-coloured backgrounds become white and the text turns dark, so the printer only spends ink on the writing and diagrams."}},{"@type":"Question","name":"Are my files uploaded anywhere?","acceptedAnswer":{"@type":"Answer","text":"No. Your PDFs are read and processed inside your browser tab and never leave your device. There is no account and no upload limit."}},{"@type":"Question","name":"How many slides can I put on one page?","acceptedAnswer":{"@type":"Answer","text":"1, 2, 4, 6 or 8 slides per sheet, on A4 or Letter paper in portrait or landscape, with margins from 2.5 to 10 mm. Note-Taking sheets hold 3 or 4 slides with space to write beside them, and Question Practice sheets hold 2 or 4 questions with rough-work space."}},{"@type":"Question","name":"Will my diagrams and highlights survive?","acceptedAnswer":{"@type":"Answer","text":"Yes. White diagram boxes are detected and left alone, and coloured pen and highlighter ink is deepened so it still shows up in print."}},{"@type":"Question","name":"Can I remove a channel logo or watermark?","acceptedAnswer":{"@type":"Answer","text":"Yes. Draw up to 8 boxes, ovals or free shapes over logos and watermarks on one page. They are cleared on every page, and each one follows its logo if it moves a little from slide to slide."}},{"@type":"Question","name":"Is it HipedUp or Hyped Up?","acceptedAnswer":{"@type":"Answer","text":"It's HipedUp, spelled H-I-P-E-D-U-P, at hipedup.com. People often type it as Hyped Up, HypedUp or Hiped Up, and they all mean the same free tool for printing dark lecture slides."}},{"@type":"Question","name":"Does it cost anything?","acceptedAnswer":{"@type":"Answer","text":"HipedUp is free to use and runs in any modern web browser."}}]},{"@type":"HowTo","@id":"https://hipedup.com/#howto","name":"How to print dark lecture slides","description":"Turn dark lecture slide PDFs into white, ink-saving, print-ready pages in your browser.","tool":{"@type":"HowToTool","name":"HipedUp (free, in the browser)"},"step":[{"@type":"HowToStep","position":1,"name":"Drop in your PDFs","text":"Add one or more lecture PDFs. They are merged in order, and you can drag pages to reorder them or untick pages you don't need."},{"@type":"HowToStep","position":2,"name":"Pick a style","text":"Choose Color, Grayscale or Black & White. Smart invert turns black slides white, and you can remove a logo or watermark from every page in one go."},{"@type":"HowToStep","position":3,"name":"Choose a layout and download","text":"Fit 1, 2, 4, 6 or 8 slides on each A4 or Letter sheet, add cut lines or page numbers, and download a print-ready PDF."}]}]}</script>
-  <script type="module" src="js/app.js?v=967dddf384"></script>
+  <script src="js/theme.js?v=a7ed2608d6"></script>
+  <script type="module" src="js/app.js?v=a7ed2608d6"></script>
 </head>
 <body>
   <header class="topbar">
@@ -43,6 +44,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Files stay on your device
     </span>
+    <button class="theme-btn" id="theme" type="button" aria-label="Switch between light and dark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg>
+    </button>
   </header>
 
   <main>
@@ -169,10 +173,11 @@
           <button class="link" id="select-none" type="button">None</button>
           <input id="range-input" class="range-input" type="text" placeholder="e.g. 1-5, 8" aria-label="Pages to include">
           <button class="btn btn-ghost small" id="add-note" type="button" title="Add a blank page for notes after the selected page. It prints in the note style you pick under Print layout.">+ Note page</button>
+          <button class="btn btn-ghost small" id="add-blank" type="button" title="Add an empty slide after the selected page. It shows the sheet's own paper and is numbered like a slide.">+ Blank slide</button>
         </div>
         <p id="keep-count" class="keep-count" hidden><span></span><button class="link" id="keep-reset" type="button" title="Go back to what was found on every slide" hidden>Reset</button></p>
         <ol id="thumbs" class="thumbs"></ol>
-        <p class="hint">Click a page to preview it, untick to leave it out, and drag to reorder. Add a note page to leave room to write after a slide.</p>
+        <p class="hint">Click a page to preview it, untick to leave it out, and drag it or use its arrows to move it. Add a note page or a blank slide to leave room to write.</p>
       </aside>
 
       <section class="stage" aria-label="Preview">
@@ -296,6 +301,7 @@
               <button class="link" id="setup-delete" type="button">Delete</button>
             </div>
           </details>
+          <button class="link" id="setup-defaults" type="button" title="Every setting as on your first visit, except the cost per page. Your pages and edits stay.">Restore defaults</button>
           <p class="setup-hint" id="setup-hint" hidden><span id="setup-msg" role="status"></span> <button class="link" id="setup-undo" type="button" hidden>Undo</button></p>
         </div>
         <h2>Style</h2>
@@ -307,6 +313,14 @@
         </div>
         <p class="invert-hint" id="invert-hint"></p>
         <div class="presets" id="presets"></div>
+        <div class="ink" id="ink">
+          <label>Ink weight <output id="ink-out"></output><input id="ink-weight" type="range" min="0" max="2" step="1"></label>
+          <div class="ink-marks" aria-hidden="true"><span>Fine</span><span>Standard</span><span>Bold</span></div>
+          <div class="ink-pair" id="ink-pair" hidden>
+            <figure><canvas id="ink-before" role="img" aria-label="Close-up of this slide before"></canvas><figcaption>Before</figcaption></figure>
+            <figure><canvas id="ink-after" role="img" aria-label="Close-up of this slide after"></canvas><figcaption>After</figcaption></figure>
+          </div>
+        </div>
 
         <details class="group" open>
           <summary>Fine-tune</summary>
@@ -314,12 +328,6 @@
           <label class="toggle"><input type="checkbox" data-filter="grayscale"><span>Grayscale</span><small>No colour ink used</small></label>
           <label class="toggle"><input type="checkbox" data-filter="threshold"><span>Black &amp; White</span><small>Pure black text, least toner</small></label>
           <label class="toggle"><input type="checkbox" id="preserve"><span>Keep diagrams</span><small>Pictures, tables and boxes stay as they are</small></label>
-          <div class="seg" id="ink-seg" role="radiogroup" aria-label="Ink weight">
-            <span class="seg-label">Ink</span>
-            <button type="button" data-ink="fine" role="radio">Fine</button>
-            <button type="button" data-ink="standard" role="radio">Standard</button>
-            <button type="button" data-ink="bold" role="radio">Bold</button>
-          </div>
         </details>
 
         <details class="group" open>

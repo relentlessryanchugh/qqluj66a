@@ -1,11 +1,11 @@
 // Draws sheets: the live preview on a canvas and the finished A4 pages in the PDF, from the same shapes (sheets.js).
 import { PDFDocument, PDFName, PDFNumber, PDFRawStream, LineCapStyle, StandardFonts, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject, moveTo, lineTo, appendBezierCurve, closePath, clip, endPath } from "../../vendor/pdf-lib.esm.min.js";
-import { renderPage } from "../engine.js?v=967dddf384";
-import { INK_WINDOW } from "../filters.js?v=967dddf384";
-import { inkWindowFor, roundedRectPath } from "../layout.js?v=967dddf384";
-import { cornerRadius, fit, layoutById, pageNumber, paperShapes, separatorLines, slideBoxes, slideNumber } from "./sheets.js?v=967dddf384";
-import { ensure, pool } from "./detector.js?v=967dddf384";
-import { keptRegions } from "./store.js?v=967dddf384";
+import { renderPage } from "../engine.js?v=a7ed2608d6";
+import { INK_WINDOW } from "../filters.js?v=a7ed2608d6";
+import { inkWindowFor, roundedRectPath } from "../layout.js?v=a7ed2608d6";
+import { cornerRadius, fit, layoutById, pageNumber, paperShapes, separatorLines, slideBoxes, slideNumber } from "./sheets.js?v=a7ed2608d6";
+import { ensure, pool } from "./detector.js?v=a7ed2608d6";
+import { keptRegions } from "./store.js?v=a7ed2608d6";
 
 /** Everything on sheet n (0-based): { W, H, under: shapes below the slides, slides: [{ page, pl }], over: shapes above }. */
 export function composeSheet(pages, s, n) {

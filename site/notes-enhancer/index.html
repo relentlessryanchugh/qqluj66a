@@ -21,12 +21,12 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/app.css?v=967dddf384">
-  <link rel="stylesheet" href="/css/tools.css?v=967dddf384">
+  <script src="/js/theme.js?v=a7ed2608d6"></script>
+  <link rel="stylesheet" href="/css/app.css?v=a7ed2608d6">
+  <link rel="stylesheet" href="/css/tools.css?v=a7ed2608d6">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","@id":"https://hipedup.com/notes-enhancer/#app","name":"Notes Enhancer by HipedUp","url":"https://hipedup.com/notes-enhancer/","description":"Turn lecture slide PDFs into clean, printable A4 notes in five steps. Dark backgrounds go white; photos, diagrams and tables are kept. Free and private.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (runs in a web browser)","browserRequirements":"Requires JavaScript and a modern web browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://hipedup.com/#organization"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"HipedUp","item":"https://hipedup.com/"},{"@type":"ListItem","position":2,"name":"Tools","item":"https://hipedup.com/tools/"},{"@type":"ListItem","position":3,"name":"Notes Enhancer","item":"https://hipedup.com/notes-enhancer/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How does it know what to preserve?","acceptedAnswer":{"@type":"Answer","text":"It looks at the images and drawings inside the PDF and at the pixels of every slide. Areas with shading, many colours, enclosed shapes or grid lines are kept; plain writing on a flat background is converted to dark ink on white."}},{"@type":"Question","name":"What happens to a diagram drawn on a dark slide?","acceptedAnswer":{"@type":"Answer","text":"Filled pictures keep their own pixels without the dark block around them. Drawings made only of thin pale lines are redrawn in dark ink, because pale lines would vanish on white paper."}},{"@type":"Question","name":"Can I remove an institute logo?","acceptedAnswer":{"@type":"Answer","text":"You can cover it: turn on Remove Institute Logo or Watermark, drag over the logo on the preview, and that area prints white on every page. Use it on notes you are allowed to change."}},{"@type":"Question","name":"Are my files uploaded?","acceptedAnswer":{"@type":"Answer","text":"No. Files are processed in your browser and never uploaded."}}]}]}</script>
-  <link rel="stylesheet" href="/css/enhance.css?v=967dddf384">
-  <script src="/js/theme.js?v=967dddf384"></script>
-  <script type="module" src="/js/tools/notes-enhancer.js?v=967dddf384"></script>
+  <link rel="stylesheet" href="/css/enhance.css?v=a7ed2608d6">
+  <script type="module" src="/js/tools/notes-enhancer.js?v=a7ed2608d6"></script>
 </head>
 <body data-tool="notes-enhancer">
   <header class="topbar">
@@ -41,6 +41,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Files stay on your device
     </span>
+    <button class="theme-btn" id="theme" type="button" aria-label="Switch between light and dark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg>
+    </button>
   </header>
   <main class="tool-main">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/">HipedUp</a> / <a href="/tools/">Tools</a> / Notes Enhancer</nav>
@@ -48,7 +51,6 @@
       <div class="ne-head">
         <button class="icon-btn" id="back" type="button" aria-label="Back to all tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg></button>
         <h1 id="step-title" tabindex="-1">Notes Enhancer</h1>
-        <button class="icon-btn" id="theme" type="button" aria-label="Switch theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.500 8.500 0 1 1 9.500 4 7 7 0 0 0 20 14.5z"/></svg></button>
       </div>
       <ol class="ne-steps" id="stepper" aria-label="Steps"></ol>
 

@@ -1,11 +1,11 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream, BlendMode, LineCapStyle, StandardFonts, appendBezierCurve, clip, closePath, concatTransformationMatrix, degrees, drawObject, endPath, fill, lineTo, moveTo, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=967dddf384";
-import { shiftMask, zoneRegions } from "./zones.js?v=967dddf384";
-import { placeMasks } from "./track.js?v=967dddf384";
-import { sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=967dddf384";
-import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=967dddf384";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=a7ed2608d6";
+import { shiftMask, zoneRegions } from "./zones.js?v=a7ed2608d6";
+import { placeMasks } from "./track.js?v=a7ed2608d6";
+import { sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=a7ed2608d6";
+import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=a7ed2608d6";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -305,7 +305,7 @@ const abortError = (what = "Cancelled") => new DOMException(what, "AbortError");
 
 export class FilterPool {
   /** url: the worker script. It answers each job with { encoded }, { buffer } or, for any other output, { result }. */
-  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=967dddf384", import.meta.url)) {
+  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=a7ed2608d6", import.meta.url)) {
     this.size = size;
     this.url = url;
     this.workers = new Set();
@@ -455,13 +455,15 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
 
 const isNote = (page) => page.source.kind === "blank";
 
-/** A note page's slot: its frame and note lines, as vectors. */
-function placeNote(sheetPage, page, k, geom) {
-  const [w, h] = page.source.pageSizes[0];
-  drawShapes(sheetPage, notePageDecor(placeOnSheet(k, w, h, geom), geom), geom);
+/** An added page's slot, as vectors: a note page's frame and lines, or a blank slide's border and number on the bare paper. */
+function placeNote(sheetPage, page, k, geom, number) {
+  const [w, h] = page.source.pageSizes[0], pl = placeOnSheet(k, w, h, geom);
+  if (!page.empty) { drawShapes(sheetPage, notePageDecor(pl, geom), geom); return; }
+  drawDecor(sheetPage, pl, geom);
+  number(sheetPage, pl);
 }
 
-/** Numbers the slides of an export in print order; note pages get none and do not count. */
+/** Numbers the slides of an export in print order, blank ones too; note pages get none and do not count. */
 function slideCounter(geom) {
   let n = geom.slideNums ? geom.slideNums.start : 0;
   return (sheetPage, pl) => { if (geom.slideNums) drawShapes(sheetPage, slideNumberDecor(pl, n++, geom.slideNums), geom); };
@@ -491,7 +493,7 @@ async function placeVector(out, pages, libs, settings, geom, { onProgress, signa
     const k = n % per;
     if (k === 0) sheetPage = newSheet(out, geom);
     if (source.kind === "blank") {
-      placeNote(sheetPage, pages[n], k, geom);
+      placeNote(sheetPage, pages[n], k, geom, number);
       if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
       continue;
     }
@@ -646,7 +648,7 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
     const k = placed % per;
     if (k === 0) sheetPage = newSheet(out, geom);
     if (img.note) {
-      placeNote(sheetPage, img.note, k, geom);
+      placeNote(sheetPage, img.note, k, geom, number);
       placed++;
       onProgress({ done: placed, total: pages.length, stage: "Processing pages" });
       return;

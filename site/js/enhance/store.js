@@ -1,5 +1,5 @@
 // The Notes Enhancer's one store: files, pages, selection, preserve data and settings, shared by all five steps.
-import { DEFAULTS, cleanSettings } from "./sheets.js?v=967dddf384";
+import { DEFAULTS, cleanSettings } from "./sheets.js?v=a7ed2608d6";
 
 const SETTINGS_KEY = "enhancer.v1"; // only the look of the output is remembered, never anything about the files
 

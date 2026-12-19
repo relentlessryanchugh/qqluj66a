@@ -1,12 +1,12 @@
 // The Notes Enhancer: Upload, Re-order, Preview, Enhance, Download. This file is the shell around the steps.
-import { $, $$, closeSource, el } from "./kit.js?v=967dddf384";
-import { initEnhance } from "../enhance/enhance.js?v=967dddf384";
-import { initFiles } from "../enhance/files.js?v=967dddf384";
-import { initFinish } from "../enhance/finish.js?v=967dddf384";
-import { initPreview } from "../enhance/preview.js?v=967dddf384";
-import { stopDetecting } from "../enhance/detector.js?v=967dddf384";
-import { reset, set, state, subscribe } from "../enhance/store.js?v=967dddf384";
-import { confirmDialog, ICON } from "../enhance/ui.js?v=967dddf384";
+import { $, $$, closeSource, el } from "./kit.js?v=a7ed2608d6";
+import { initEnhance } from "../enhance/enhance.js?v=a7ed2608d6";
+import { initFiles } from "../enhance/files.js?v=a7ed2608d6";
+import { initFinish } from "../enhance/finish.js?v=a7ed2608d6";
+import { initPreview } from "../enhance/preview.js?v=a7ed2608d6";
+import { stopDetecting } from "../enhance/detector.js?v=a7ed2608d6";
+import { reset, set, state, subscribe } from "../enhance/store.js?v=a7ed2608d6";
+import { confirmDialog, ICON } from "../enhance/ui.js?v=a7ed2608d6";
 
 const STEPS = [["Upload", "Upload"], ["Re-order", "Re-order & Merge"], ["Preview", "Preview & Edit Pages"], ["Enhance", "Enhance Document"], ["Download", "Download Enhanced PDF"]];
 const panels = $$("[data-step]");
@@ -74,16 +74,4 @@ history.replaceState({ step: 1 }, "");
 addEventListener("popstate", (e) => go(Math.min(e.state?.step || 1, state.reached), { history: false }));
 addEventListener("beforeunload", (e) => { if (finish.busy) e.preventDefault(); });
 
-// ------------------------------------------------------------------ theme
-const system = matchMedia("(prefers-color-scheme: dark)");
-const isDark = () => (document.documentElement.dataset.theme || (system.matches ? "dark" : "light")) === "dark";
-const paintTheme = () => { const b = $("#theme"), dark = isDark(); b.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme"); b.title = b.getAttribute("aria-label"); b.classList.toggle("dark", dark); };
-$("#theme").addEventListener("click", () => {
-  const to = isDark() ? "light" : "dark";
-  document.documentElement.dataset.theme = to;
-  try { localStorage.setItem("theme", to); } catch {}
-  paintTheme();
-});
-system.addEventListener("change", paintTheme);
-paintTheme();
 shell();

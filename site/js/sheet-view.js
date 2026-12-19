@@ -1,7 +1,7 @@
 // Sheet view: the printed sheet itself on the stage, slides and all, with full screen. Everything on it comes from the
 // same shapes and places as the PDF (layout.js, sheet-styles.js); the slides are processed like the slide preview.
-import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=967dddf384";
-import { sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=967dddf384";
+import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=a7ed2608d6";
+import { sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=a7ed2608d6";
 
 const phone = isMobileDevice();
 
@@ -11,10 +11,10 @@ const phone = isMobileDevice();
  */
 export function composeSheet(pages, s, n) {
   const g = resolveLayout(s), [W, H] = g.sheet, from = n * g.per, sheets = Math.ceil(pages.length / g.per);
-  let number = (g.slideNums?.start ?? 0) + pages.slice(0, from).filter((p) => !p.blank).length;
+  let number = (g.slideNums?.start ?? 0) + pages.slice(0, from).filter((p) => !p.blank || p.empty).length;
   const slots = pages.slice(from, from + g.per).map((page, k) => {
     const pl = placeOnSheet(k, page.size[0], page.size[1], g);
-    const over = page.blank ? notePageDecor(pl, g) : [...slotDecor(pl, g), ...(g.slideNums ? slideNumberDecor(pl, number++, g.slideNums) : [])];
+    const over = page.blank && !page.empty ? notePageDecor(pl, g) : [...slotDecor(pl, g), ...(g.slideNums ? slideNumberDecor(pl, number++, g.slideNums) : [])];
     return { page, pl, r: cornerRadius(pl, g), px: Math.floor(exportScale(page.size, g, s.dpi, pages.length, phone, k) * page.size[0]), over };
   });
   return { W, H, sheets, under: sheetUnder(g), slots, over: [...sheetOver(g), ...(s.pageNumbers ? sheetNumberDecor(g, s, n, sheets) : [])] };
