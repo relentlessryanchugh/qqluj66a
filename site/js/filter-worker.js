@@ -1,4 +1,4 @@
-import { processPage } from "./filters.js?v=fe3746643c";
+import { processPage } from "./filters.js?v=770d395ae9";
 
 // Encodes in the worker when it can, so export sends back a small JPEG or PNG instead of the whole page's pixels
 // and the main thread stays free. Browsers without OffscreenCanvas in workers get the pixels and encode them there.

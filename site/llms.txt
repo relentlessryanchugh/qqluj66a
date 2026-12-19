@@ -5,6 +5,7 @@
 ## Tools
 
 - [Print Dark Slides](https://hipedup.com/): Dark lecture slides to white, ink-saving pages, up to 8 per sheet.
+- [Notes Enhancer](https://hipedup.com/notes-enhancer/): Lecture slides to clean A4 notes in five guided steps, with diagrams kept.
 - [Merge PDF](https://hipedup.com/merge-pdf/): Combine PDFs into one file, in the order you choose.
 - [Split PDF](https://hipedup.com/split-pdf/): Extract pages or split into separate files.
 - [Compress PDF](https://hipedup.com/compress-pdf/): Make PDFs smaller while keeping text sharp.

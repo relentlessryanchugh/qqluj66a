@@ -1,10 +1,10 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=fe3746643c";
-import { shiftMask, zoneRegions } from "./zones.js?v=fe3746643c";
-import { placeMasks } from "./track.js?v=fe3746643c";
-import { JPEG_QUALITY, capViewport, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=fe3746643c";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=770d395ae9";
+import { shiftMask, zoneRegions } from "./zones.js?v=770d395ae9";
+import { placeMasks } from "./track.js?v=770d395ae9";
+import { JPEG_QUALITY, capViewport, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=770d395ae9";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -257,6 +257,13 @@ async function imageBoxes(page, viewport, intent) {
   }
 }
 
+/** What a PDF page is made of, for the preserve detector: its operator list, text and size at scale 1. */
+export async function readPage(source, pageIndex) {
+  const page = await source.doc.getPage(pageIndex + 1);
+  const [opList, text] = await Promise.all([page.getOperatorList(), page.getTextContent()]);
+  return { opList, text, viewport: page.getViewport({ scale: 1 }), OPS: pdfjs.OPS };
+}
+
 /** Render one page to an opaque white canvas. Returns { canvas, ctx, rotation, imageBoxes } (imageBoxes only with images: true). */
 /** A note page added in the app: white, with whatever its draw(ctx, w, h) adds (its lines or dots). */
 function renderBlank(source, { scale = 1, width = null, canvas = null }) {
@@ -296,8 +303,10 @@ export async function renderPage(source, pageIndex, { scale = 1, width = null, c
 const abortError = (what = "Cancelled") => new DOMException(what, "AbortError");
 
 export class FilterPool {
-  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1))) {
+  /** url: the worker script. It answers each job with { encoded }, { buffer } or, for any other output, { result }. */
+  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=770d395ae9", import.meta.url)) {
     this.size = size;
+    this.url = url;
     this.workers = new Set();
     this.idle = [];
     this.busy = new Map(); // worker -> the job it is running
@@ -305,7 +314,7 @@ export class FilterPool {
     for (let i = 0; i < size; i++) this.#spawn();
   }
   #spawn() {
-    const w = new Worker(new URL("./filter-worker.js?v=fe3746643c", import.meta.url), { type: "module" });
+    const w = new Worker(this.url, { type: "module" });
     w.onmessage = (e) => {
       const job = this.busy.get(w);
       this.busy.delete(w);
@@ -313,6 +322,7 @@ export class FilterPool {
       this.#pump();
       if (!job) return;
       if (e.data.error) job.reject(new Error(e.data.error));
+      else if (e.data.result) job.resolve(e.data.result);
       else if (e.data.encoded) job.resolve({ encoded: new Uint8Array(e.data.encoded), width: job.width, height: job.height, filterMs: e.data.ms, maskShifts: e.data.shifts });
       else { const img = new ImageData(new Uint8ClampedArray(e.data.buffer), job.width, job.height); img.filterMs = e.data.ms; img.maskShifts = e.data.shifts; job.resolve(img); }
     };

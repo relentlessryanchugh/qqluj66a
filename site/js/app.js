@@ -1,10 +1,10 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=fe3746643c";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=fe3746643c";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=fe3746643c";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=fe3746643c";
-import { track } from "./analytics.js?v=fe3746643c";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=fe3746643c";
-import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=fe3746643c";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=770d395ae9";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=770d395ae9";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=770d395ae9";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=770d395ae9";
+import { track } from "./analytics.js?v=770d395ae9";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=770d395ae9";
+import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=770d395ae9";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 /** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */

@@ -23,6 +23,24 @@ Each tool's code is in `site/js/tools/<tool>.js`; shared helpers are in `kit.js`
 Script and stylesheet URLs carry `?v=<hash>` so browsers never run old cached code with a new page.
 `build-tools.mjs` stamps them; after editing only `site/js` or `site/css`, run `node scripts/stamp-assets.mjs`.
 
+## Notes Enhancer
+
+`/notes-enhancer/` is a five-step page: Upload, Re-order, Preview, Enhance, Download. Its markup is `enhancerApp` in
+`scripts/build-tools.mjs`, its styles `site/css/enhance.css`, and its entry `site/js/tools/notes-enhancer.js`.
+
+- `site/js/enhance/store.js`: the one store (files, pages, selection, preserve data, settings)
+- `files.js`, `preview.js`, `enhance.js`, `finish.js`: the steps
+- `image.js` (filters), `sheets.js` (A4 geometry): pure, no DOM; `worker.js` runs the filters and the detector
+- `draw.js`: composes a sheet once, for the live preview (canvas) and for the PDF (vector paper, slide images)
+- `site/js/lib/preserve/`: finds photos, diagrams, tables and boxes to keep. Pure. Every threshold is in `config.js`;
+  raise `DETECTOR_VERSION` there when results change, because they are cached for the session
+
+Unit tests (Node 20 or newer, nothing to install):
+
+```sh
+npm test
+```
+
 ## Offline and installing
 
 `site/manifest.webmanifest` makes the site installable (icons in `site/icons/`, drawn from `site/favicon.svg`).

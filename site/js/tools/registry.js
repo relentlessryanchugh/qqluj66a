@@ -14,6 +14,7 @@ export const ICONS = {
   pageNumbers: ic(DOC + '<path d="M9.5 12h5M9.5 15.5h5M11.2 10.5l-.7 6.5M13.6 10.5l-.7 6.5"/>'),
   organize: ic('<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><path d="M17.25 14v7M14 17.5l3.25 3.5 3.25-3.5"/>'),
   crop: ic('<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>'),
+  enhance: ic('<path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.500c.3 2.300 1.200 3.200 3.500 3.500-2.300.3-3.200 1.200-3.500 3.500-.3-2.300-1.200-3.200-3.500-3.500 2.300-.3 3.200-1.200 3.500-3.500z"/><path d="M9 12h5M9 16h6"/>'),
   invert: ic('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>'),
 };
 
@@ -29,6 +30,17 @@ export const TOOLS = [
   {
     slug: "", path: "/", name: "Print Dark Slides", icon: "print", category: "pdf", badge: "Flagship",
     short: "Dark lecture slides to white, ink-saving pages, up to 8 per sheet",
+  },
+  {
+    slug: "notes-enhancer", name: "Notes Enhancer", icon: "enhance", category: "pdf", badge: "New",
+    short: "Lecture slides to clean A4 notes in five guided steps, with diagrams kept",
+    title: "Notes Enhancer: Lecture Slides to Printable A4 Notes | HipedUp",
+    description: "Turn lecture slide PDFs into clean, printable A4 notes in five steps. Dark backgrounds go white; photos, diagrams and tables are kept. Free and private.",
+    h1: "Notes Enhancer", lede: "Turn lecture slides into clean A4 notes: dark backgrounds go white, and photos, diagrams, tables and boxed questions keep their own look.",
+    accept: "pdf", multiple: true, drop: "Drag and drop your PDFs here",
+    steps: [["Upload and put in order", "Add one or more PDFs, drag them into order and pick the slides you want. Add blank slides where you need room to write."], ["Check what is preserved", "Every slide is searched for photos, diagrams, tables and boxes. A green mark shows what keeps its own look, and you can turn it on or off."], ["Choose the look and download", "Pick color, grayscale or black and white, the stroke weight, paper style and layout with a live A4 preview, then download the finished PDF."]],
+    faq: [["How does it know what to preserve?", "It looks at the images and drawings inside the PDF and at the pixels of every slide. Areas with shading, many colours, enclosed shapes or grid lines are kept; plain writing on a flat background is converted to dark ink on white."], ["What happens to a diagram drawn on a dark slide?", "Filled pictures keep their own pixels without the dark block around them. Drawings made only of thin pale lines are redrawn in dark ink, because pale lines would vanish on white paper."], ["Can I remove an institute logo?", "You can cover it: turn on Remove Institute Logo or Watermark, drag over the logo on the preview, and that area prints white on every page. Use it on notes you are allowed to change."], ["Are my files uploaded?", `No. ${PRIVATE}`]],
+    related: ["organize-pdf", "compress-pdf", "merge-pdf", "invert-pdf"],
   },
   {
     slug: "merge-pdf", name: "Merge PDF", icon: "merge", category: "pdf",

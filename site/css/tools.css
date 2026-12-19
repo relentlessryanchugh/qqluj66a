@@ -70,7 +70,7 @@ body.tool-active .tool-hero .tile { width: 44px; height: 44px; grid-row: auto; }
 .checkline input { width: 17px; height: 17px; accent-color: var(--accent); }
 .segs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 11px; padding: 3px; }
 .segs button { border: 0; background: none; padding: 7px 6px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; color: var(--ink-2); }
-.segs button[aria-checked="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); font-weight: 600; }
+.segs button[aria-checked="true"], .segs button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); font-weight: 600; }
 .cards-choice { display: grid; gap: 8px; }
 .choice { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: start; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; background: var(--card); }
 .choice input { margin-top: 3px; accent-color: var(--accent); width: 16px; height: 16px; }

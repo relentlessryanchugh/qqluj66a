@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "serve": "python -m http.server 5180 --directory site"
+    "serve": "python -m http.server 5180 --directory site",
+    "build": "node scripts/build-tools.mjs",
+    "test": "node --test test/preserve.test.mjs test/enhance.test.mjs"
   },
   "keywords": [],
   "author": "",
