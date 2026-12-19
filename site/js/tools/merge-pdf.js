@@ -1,6 +1,6 @@
 // Merge PDF: file cards in order, optional page ranges per file, pages copied as they are (pdf-lib).
 import { PDFDocument } from "../../vendor/pdf-lib.esm.min.js";
-import { $, el, ICON, actionPanel, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, moveItem, nextToolsHtml, openPdfs, parseRanges, rangesToIndices, renderPage, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=7920862e50";
+import { $, el, ICON, actionPanel, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, moveItem, nextToolsHtml, openPdfs, parseRanges, rangesToIndices, renderPage, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=2e24e37401";
 
 let files = []; // { src, range: "" }
 const panel = actionPanel();

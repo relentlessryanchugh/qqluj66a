@@ -1,7 +1,7 @@
 // A4 sheet geometry for the Notes Enhancer: layouts, paper patterns, separators and numbers as plain shapes that the
 // live preview (canvas) and the PDF writer both draw, so what is shown is what prints. Units are PDF points, origin
 // top left. Pure.
-import { MM, sheetSize } from "../layout.js?v=7920862e50";
+import { MM, sheetSize } from "../layout.js?v=2e24e37401";
 
 
 /** rows: one entry per row, the number of slides in it; share: optional row heights. */

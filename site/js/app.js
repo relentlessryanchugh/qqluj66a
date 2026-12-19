@@ -1,28 +1,16 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=7920862e50";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=7920862e50";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=7920862e50";
-import { findKept } from "./preserve.js?v=7920862e50";
-import { BUILT_IN_SETUPS, MAX_SETUPS, SETUP_KEY, cleanSetupName, pickSetup, sameName, sameValue } from "./setups.js?v=7920862e50";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=7920862e50";
-import { track } from "./analytics.js?v=7920862e50";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=7920862e50";
-import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=7920862e50";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=2e24e37401";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=2e24e37401";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=2e24e37401";
+import { keptFor } from "./preserve.js?v=2e24e37401";
+import { keepControls } from "./preserve-ui.js?v=2e24e37401";
+import { BUILT_IN_SETUPS, MAX_SETUPS, SETUP_KEY, cleanSetupName, pickSetup, sameName, sameValue } from "./setups.js?v=2e24e37401";
+import { migrateLayout, migratePreset } from "./old-settings.js?v=2e24e37401";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=2e24e37401";
+import { track } from "./analytics.js?v=2e24e37401";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=2e24e37401";
+import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=2e24e37401";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
-/** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */
-const OLD_CARDS = {
-  "p1-center": "1s-classic-center", "p1-notes-below": "1s-top-rounded", "p1-lines-below": "1s-mid-rounded", "p1-notes-above": "1s-bottom-notes", "p1-notes-right": "1s-top-rounded",
-  "l1-center": "1s-full-landscape", "l1-lines-below": "1s-top-notes", "l1-notes-right": "1s-top-notes", "l1-notes-left": "1s-top-notes",
-  "p2-stacked": "2s-stacked-center", "p2-lines-below": "2s-top-rounded", "p2-lines-above": "2s-bottom-sharp", "p2-pair-notes": "2s-wide-notes", "p2-practice": "2s-top-rounded",
-  "l2-notes-right": "2s-side-notes", "l2-notes-left": "2s-left-sharp-notes", "l2-side": "2s-side-by-side", "l2-side-notes-below": "2s-row-combined",
-  "p3-stacked": "3s-3-slide-classic", "p3-strip-right": "3s-margin-notes", "p3-strip-left": "3s-left-margin", "p3-notes-right": "3s-margin-notes",
-  "l3-notes-right": "3s-wide-side-notes", "l3-row": "3s-3-col-strip", "l3-row-notes-below": "3s-row-notes",
-  "p4-2x2": "4s-portrait-2x2", "p4-2x2-lines": "4s-2x2-rounded", "p4-2x2-lines-col": "4s-down-rounded", "p4-stacked": "4s-4-stacked", "p4-notes-right": "4s-side-notes", "p4-notes-left": "4s-left-sharp",
-  "l4-2x2": "4s-across-grid", "l4-2x2-col": "4s-down-grid", "l4-2x2-lines": "4s-across-notes", "l4-2x2-lines-col": "4s-down-sharp", "l4-notes-right": "4s-cornell-column",
-};
-/** The card each count and orientation showed first. */
-const OLD_FIRST = { "1-portrait": "p1-center", "1-landscape": "l1-center", "2-portrait": "p2-stacked", "2-landscape": "l2-notes-right", "3-portrait": "p3-stacked", "3-landscape": "l3-notes-right", "4-portrait": "p4-2x2", "4-landscape": "l4-2x2" };
-
 const $ = (sel) => document.querySelector(sel);
 // v2 adds the slide number options. A v1 save is read once, checked and copied to v2; v1 itself is left as it was.
 const STORE_KEY = "settings.v2";
@@ -132,44 +120,6 @@ function cleanTune(t) {
   if (!t || typeof t !== "object" || Array.isArray(t)) return undefined;
   const out = {};
   for (const [k, [lo, hi]] of Object.entries(TUNE_RANGE)) out[k] = Number.isInteger(t[k]) && t[k] >= lo && t[k] <= hi ? t[k] : 0;
-  return out;
-}
-/** Saves from the first card picker (a count, a card per count and orientation, notesFill) become a preset. */
-function migratePreset(s) {
-  if (s.presetId !== undefined || s.perPage === undefined) return {};
-  const out = {};
-  if (typeof s.notesFill === "string") out.notesFillStyle = s.notesFill;
-  if (typeof s.notesHeader === "boolean") out.showNotesHeader = s.notesHeader;
-  const orient = s.orientation === "landscape" ? "landscape" : "portrait";
-  const per = String(s.perPage);
-  let id = null;
-  if (per === "custom") return { ...out, presetId: "custom", presetFilter: "custom" };
-  if (["1", "2", "3", "4"].includes(per)) {
-    const key = `${per}-${orient}`;
-    const card = s.templates && typeof s.templates === "object" && typeof s.templates[key] === "string" && Object.hasOwn(OLD_CARDS, s.templates[key]) ? s.templates[key] : OLD_FIRST[key];
-    id = OLD_CARDS[card];
-  } else if (per === "6") id = orient === "landscape" ? "6s-landscape-2x3" : s.order === "vertical" ? "6s-down-3x2" : "6s-across-3x2";
-  else if (per === "8") id = orient === "landscape" ? "8s-landscape-2x4" : s.order === "vertical" ? "8s-down-4x2" : "8s-portrait-4x2";
-  if (!id) return out;
-  return { ...out, presetId: id, lastPresetId: id, presetFilter: "all" };
-}
-
-/** Saves from before the layout cards: grid chips, Note-Taking and Question Practice become a count and a card. */
-function migrateLayout(s) {
-  if (s.perPage !== undefined || s.presetId !== undefined) return {};
-  if (s.layoutMode === "notes") {
-    const n = s.notesPer === 4 ? 4 : 3;
-    return { perPage: String(n), orientation: "portrait", templates: { [`${n}-portrait`]: n === 4 ? "p4-notes-right" : "p3-notes-right" }, notesFill: s.noteStyle === "dots" ? "dots" : "ruled" };
-  }
-  if (s.layoutMode === "practice") {
-    if (s.practicePer !== 4) return { perPage: "2", orientation: "portrait", templates: { "2-portrait": "p2-practice" }, notesFill: "blank" };
-    return { perPage: "4", orientation: "portrait", templates: { "4-portrait": s.order === "vertical" ? "p4-2x2-lines-col" : "p4-2x2-lines" }, notesFill: "blank" };
-  }
-  const OLD = { 1: "1", 2: "2", 3: "3", 4: "4", "4g": "4", 6: "6", 8: "8", custom: "custom" };
-  const perPage = typeof s.layout === "string" && Object.hasOwn(OLD, s.layout) ? OLD[s.layout] : null;
-  if (!perPage) return {};
-  const out = { perPage };
-  if (s.layout === "4" && s.orientation !== "landscape") out.templates = { "4-portrait": "p4-stacked" };
   return out;
 }
 
@@ -513,7 +463,7 @@ function syncNoteTools() {
 // ------------------------------------------------------------------ preview
 function pageEdit(page) {
   const e = state.pageEdits[page.key];
-  return e && ((e.invertMode && e.invertMode !== "auto") || e.brightnessOffset || e.contrastOffset || e.deepenInk || e.skipLogoRemoval || e.skipAutoPreserve) ? e : null;
+  return e && ((e.invertMode && e.invertMode !== "auto") || e.brightnessOffset || e.contrastOffset || e.deepenInk || e.skipLogoRemoval || e.keep !== undefined) ? e : null;
 }
 
 /** Style filters plus invert, as the pipeline expects them. */
@@ -539,9 +489,11 @@ function filterMessage(page, filters, renderWidth, found = null, imageBoxes = nu
 
 /** What Keep diagrams keeps on this page (preserve.js), or null when nothing would use it. */
 function keptOn(page, filters = state.settings.filters) {
-  const on = state.settings.preserve && withInvert(filters).length && !page.blank && !pageEdit(page)?.skipAutoPreserve;
-  return on ? findKept(page, pool) : null;
+  const on = state.settings.preserve && withInvert(filters).length && !page.blank && !printsAsIs(page);
+  return on ? keptFor(page, pool, keepChoice(page)) : null;
 }
+const keepChoice = (page) => state.pageEdits[page.key]?.keep; // the Preserved switch of one slide
+const printsAsIs = (page) => state.pageEdits[page.key]?.invertMode === "keep-original";
 
 /** The page's own edits plus its zones (Protect zones only when a style changes pixels). */
 function touchFor(page, filters) {
@@ -583,6 +535,8 @@ async function updatePreview() {
     const width = Math.max(480, Math.min(state.zoom > 1 ? 2800 : 1800, Math.round((wrap.clientWidth - 40) * (window.devicePixelRatio || 1) * state.zoom)));
     const base = await baseImage(page, width);
     const found = await keptOn(page);
+    keepUi.page();
+    keepUi.deck();
     if (ctl.signal.aborted) return;
     const t0 = performance.now();
     // a note page prints as drawn: no style, mask or zone touches it
@@ -718,6 +672,8 @@ function syncControls() {
   syncLayoutMode();
   syncSetups();
   syncQuality();
+  keepUi.page();
+  keepUi.deck();
 }
 
 const TUNE_KEYS = Object.keys(TUNE_RANGE);
@@ -896,7 +852,6 @@ function syncEditor() {
   document.querySelectorAll("#tone-seg [data-tone]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.tone === tone)));
   $("#pe-deepen").checked = !!e.deepenInk;
   $("#pe-skip-logo").checked = !!e.skipLogoRemoval;
-  $("#pe-skip-auto").checked = !!e.skipAutoPreserve;
   $("#pe-bright").value = e.brightnessOffset || 0;
   $("#pe-contrast").value = e.contrastOffset || 0;
   $("#pe-bright-out").textContent = String(e.brightnessOffset || 0);
@@ -1001,6 +956,20 @@ function resetPage() {
   editsChanged();
 }
 
+/** Forget every Preserved switch: each slide follows the detector again. */
+function resetKept() {
+  checkpoint();
+  for (const p of state.pages) if (state.pageEdits[p.key]) { delete state.pageEdits[p.key].keep; if (!pageEdit(p)) delete state.pageEdits[p.key]; }
+  editsChanged();
+}
+
+const keepUi = keepControls({
+  pages: () => state.pages, current: () => curPage(), pool: () => pool, busy: () => !!exportAbort,
+  active: () => state.settings.preserve && withInvert(state.settings.filters).length > 0,
+  original: (p) => printsAsIs(p), choice: (p) => keepChoice(p), choose: (keep) => { checkpoint(); setPageEdit({ keep }); }, reset: resetKept,
+  hidden: () => state.compare || state.logoMode, box: boxStyle, fit: fitPreview, label: labelThumb,
+});
+
 /** Click to protect: find the picture or diagram under (fx, fy) on the page as rendered for the preview. */
 function protectAt(fx, fy) {
   const page = curPage();
@@ -1052,6 +1021,7 @@ function handle(name, x, y, label) {
 
 /** Draw this page's zones (while the editor is open) or the logo masks where they land on it (while Remove logo is open). */
 function positionLogoBox() {
+  keepUi.page();
   const layer = $("#zone-layer");
   const page = curPage();
   layer.hidden = !layerOn() || !page || state.compare || !$("#preview").width;
@@ -1088,14 +1058,14 @@ function markEditedThumbs() {
     const p = state.pages.find((x) => x.key === li.dataset.key);
     const edited = !!p && (!!pageEdit(p) || state.zones.some((z) => z.page === p.key));
     li.classList.toggle("edited", edited);
-    labelThumb(li);
   }
+  keepUi.deck(); // its badges, and every thumbnail's label
 }
 
 /** A thumbnail's page number, read out with what is special about the page. */
 function labelThumb(li) {
   const num = li.querySelector(".num");
-  num?.setAttribute("aria-label", `Page ${num.textContent}${li.classList.contains("edited") ? ", edited" : ""}${li.classList.contains("mask-miss") ? ", a logo mask was not found" : ""}`);
+  num?.setAttribute("aria-label", `Page ${num.textContent}${li.classList.contains("edited") ? ", edited" : ""}${li.classList.contains("kept") ? ", keeps pictures" : ""}${li.classList.contains("mask-miss") ? ", a logo mask was not found" : ""}`);
 }
 
 // ------------------------------------------------------------------ pointer: draw, select, move, resize, pan
@@ -1461,7 +1431,6 @@ function bindEditor() {
   const toggle = (id, key) => { $(id).onchange = (e) => { checkpoint(); setPageEdit({ [key]: e.target.checked }); }; };
   toggle("#pe-deepen", "deepenInk");
   toggle("#pe-skip-logo", "skipLogoRemoval");
-  toggle("#pe-skip-auto", "skipAutoPreserve");
   // a slider drag is one Undo step: remember the state when it starts
   for (const [id, key] of [["#pe-bright", "brightnessOffset"], ["#pe-contrast", "contrastOffset"]]) {
     let sliding = false;
@@ -2144,7 +2113,7 @@ async function doExport() {
     };
     const { bytes, pipeline, sheets } = await exportPdf(pages, {
       ...state.settings, filters: withInvert(state.settings.filters), invertAll: state.settings.invert === "all", pageEdits: state.pageEdits, zones: state.zones,
-      masks, maskShift: knownShift, onMaskShifts, findKept: (page) => findKept(page, pool),
+      masks, maskShift: knownShift, onMaskShifts, findKept: (page) => keptFor(page, pool, keepChoice(page)),
     }, {
       pool, signal: exportAbort.signal,
       onProgress: ({ done, total, stage }) => {

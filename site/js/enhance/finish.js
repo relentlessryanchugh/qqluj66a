@@ -1,9 +1,9 @@
 // Step 5: build the PDF and save it.
-import { $, download, formatBytes } from "../tools/kit.js?v=7920862e50";
-import { stopDetecting } from "./detector.js?v=7920862e50";
-import { buildPdf, sheetCount } from "./draw.js?v=7920862e50";
-import { documentName, outputName, selectedPages, set, state, totalSize } from "./store.js?v=7920862e50";
-import { plural } from "./ui.js?v=7920862e50";
+import { $, download, formatBytes } from "../tools/kit.js?v=2e24e37401";
+import { stopDetecting } from "./detector.js?v=2e24e37401";
+import { buildPdf, sheetCount } from "./draw.js?v=2e24e37401";
+import { documentName, outputName, selectedPages, set, state, totalSize } from "./store.js?v=2e24e37401";
+import { plural } from "./ui.js?v=2e24e37401";
 
 export function initFinish() {
   const buttons = [$("#make"), $("#make-2")], box = $("#make-progress"), result = $("#make-result");

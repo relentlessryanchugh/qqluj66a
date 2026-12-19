@@ -5,7 +5,7 @@
   "scripts": {
     "serve": "python -m http.server 5180 --directory site",
     "build": "node scripts/build-tools.mjs",
-    "test": "node --test test/preserve.test.mjs test/keep.test.mjs test/enhance.test.mjs"
+    "test": "node --test test/preserve.test.mjs test/keep.test.mjs test/preserve-choice.test.mjs test/enhance.test.mjs"
   },
   "keywords": [],
   "author": "",

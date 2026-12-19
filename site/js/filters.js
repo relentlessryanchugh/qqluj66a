@@ -1,9 +1,9 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { placeMasks } from "./track.js?v=7920862e50";
-import { maskRegion, shiftMask } from "./zones.js?v=7920862e50";
-import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=7920862e50";
+import { placeMasks } from "./track.js?v=2e24e37401";
+import { maskRegion, shiftMask } from "./zones.js?v=2e24e37401";
+import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=2e24e37401";
 
 export const INK_WINDOW = Object.fromEntries(Object.entries(WEIGHTS).map(([id, w]) => [id, w.window]));
 
@@ -1354,16 +1354,16 @@ export function deepenInk(px, w, h, darkPage = false) {
 // ------------------------------------------------------------------ page touch-ups
 function isNoop(ft) {
   return !ft || ((ft.invertMode ?? "auto") === "auto" && !(Number(ft.brightnessOffset) || 0) && !(Number(ft.contrastOffset) || 0)
-    && !ft.deepenInk && !ft.skipLogoRemoval && !ft.skipAutoPreserve && !(ft.regions?.length));
+    && !ft.deepenInk && !ft.skipLogoRemoval && !(ft.regions?.length));
 }
 
 export function resolveMode(filters, ft) {
   const mode = ft?.invertMode ?? "auto";
-  const skipLogo = !!ft?.skipLogoRemoval, skipAuto = !!ft?.skipAutoPreserve;
+  const skipLogo = !!ft?.skipLogoRemoval;
   if (mode === "keep-original") return { filters: [], skipAll: true, skipLogo: true, skipAuto: true };
-  if (mode === "skip-invert") return { filters: filters.filter((f) => f !== "invert"), skipAll: false, skipLogo, skipAuto };
-  if (mode === "force-invert") return { filters: filters.includes("invert") ? [...filters] : ["invert", ...filters], skipAll: false, skipLogo, skipAuto };
-  return { filters: [...filters], skipAll: false, skipLogo, skipAuto, auto: true };
+  if (mode === "skip-invert") return { filters: filters.filter((f) => f !== "invert"), skipAll: false, skipLogo };
+  if (mode === "force-invert") return { filters: filters.includes("invert") ? [...filters] : ["invert", ...filters], skipAll: false, skipLogo };
+  return { filters: [...filters], skipAll: false, skipLogo, auto: true };
 }
 
 function act(px, i, action, orig) {

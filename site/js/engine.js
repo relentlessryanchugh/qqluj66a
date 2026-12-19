@@ -1,10 +1,10 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=7920862e50";
-import { shiftMask, zoneRegions } from "./zones.js?v=7920862e50";
-import { placeMasks } from "./track.js?v=7920862e50";
-import { JPEG_QUALITY, capViewport, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=7920862e50";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=2e24e37401";
+import { shiftMask, zoneRegions } from "./zones.js?v=2e24e37401";
+import { placeMasks } from "./track.js?v=2e24e37401";
+import { JPEG_QUALITY, capViewport, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=2e24e37401";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -304,7 +304,7 @@ const abortError = (what = "Cancelled") => new DOMException(what, "AbortError");
 
 export class FilterPool {
   /** url: the worker script. It answers each job with { encoded }, { buffer } or, for any other output, { result }. */
-  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=7920862e50", import.meta.url)) {
+  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=2e24e37401", import.meta.url)) {
     this.size = size;
     this.url = url;
     this.workers = new Set();
@@ -405,7 +405,7 @@ function filterMessage(settings, pageEdit, found, imageBoxes = null, key = "") {
 
 function hasEdit(edit) {
   return !!edit && ((edit.invertMode && edit.invertMode !== "auto") || edit.brightnessOffset || edit.contrastOffset
-    || edit.deepenInk || edit.skipLogoRemoval || edit.skipAutoPreserve || edit.regions?.length);
+    || edit.deepenInk || edit.skipLogoRemoval || edit.regions?.length);
 }
 
 /**
@@ -672,7 +672,7 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
       if (isNote(page)) { inFlight.push(Promise.resolve({ note: page })); continue; } // drawn as vectors, never rendered
       const edit = editFor(settings, page);
       // what Keep diagrams found on the page; the next page is looked at while this one is being filtered
-      const looks = (p) => settings.preserve && settings.filters.length && !isNote(p) && !editFor(settings, p)?.skipAutoPreserve;
+      const looks = (p) => settings.preserve && settings.filters.length && !isNote(p) && editFor(settings, p)?.invertMode !== "keep-original";
       const found = looks(page) ? await settings.findKept?.(page) : null;
       if (pages[i + 1] && looks(pages[i + 1])) settings.findKept?.(pages[i + 1]);
       const keepImages = looks(page) && !found;
