@@ -1,10 +1,11 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { placeMasks } from "./track.js?v=770d395ae9";
-import { maskRegion, shiftMask } from "./zones.js?v=770d395ae9";
+import { placeMasks } from "./track.js?v=7920862e50";
+import { maskRegion, shiftMask } from "./zones.js?v=7920862e50";
+import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=7920862e50";
 
-export const INK_WINDOW = { fine: 22, standard: 34, bold: 48 };
+export const INK_WINDOW = Object.fromEntries(Object.entries(WEIGHTS).map(([id, w]) => [id, w.window]));
 
 const jround = Math.round;
 
@@ -762,6 +763,24 @@ function openMask(m, w, h, r) {
   }
 }
 
+/**
+ * How far the bare slide reaches into each side of an opaque picture's box, at most `most` pixels: lines with (next to)
+ * nothing on them, right up to one that is mostly picture. A picture that fades out into the dark has no such step and
+ * keeps its whole side. on: 1 = differs from the slide.
+ */
+function slideMargins(on, w, h, most) {
+  const share = (column, k) => { let n = 0; const len = column ? h : w; for (let q = 0; q < len; q++) n += column ? on[q * w + k] : on[k * w + q]; return n / len; };
+  const side = (column, from, step) => {
+    let k = 0;
+    while (k < most && share(column, from + k * step) < 0.2) k++;
+    if (!k || k >= most) return 0;
+    for (let q = k; q < k + 4; q++) if (share(column, from + q * step) >= 0.6) return q;
+    return 0;
+  };
+  if (Math.min(w, h) < most * 4) return { l: 0, t: 0, r: 0, b: 0 };
+  return { l: side(true, 0, 1), r: side(true, w - 1, -1), t: side(false, 0, 1), b: side(false, h - 1, -1) };
+}
+
 /** Keep the parts of a box that differ from the slide background (a picture without a box of its own). */
 function keepPicture(px, w, h, model, box, mask, detected = false, floor = 0.08) {
   let x0 = Math.max(0, Math.floor(box.x0)), y0 = Math.max(0, Math.floor(box.y0));
@@ -809,7 +828,8 @@ function keepPicture(px, w, h, model, box, mask, detected = false, floor = 0.08)
     for (let x = 0; x < bw; x += 2) { edge += 2; edgeOn += local[x] + local[(bh - 1) * bw + x]; }
     for (let y = 0; y < bh; y += 2) { edge += 2; edgeOn += local[y * bw] + local[y * bw + bw - 1]; }
     if (!detected && edgeOn >= edge * 0.6) {
-      for (let y = y0; y < y1; y++) mask.fill(1, y * w + x0, y * w + x1);
+      const t = slideMargins(local, bw, bh, Math.round(w * 0.03));
+      for (let y = y0 + t.t; y < y1 - t.b; y++) mask.fill(1, y * w + x0 + t.l, y * w + x1 - t.r);
       return true;
     }
     // a floating picture keeps its solid bodies: thin strokes (arrows and handwritten labels drawn onto
@@ -993,7 +1013,7 @@ function keepMask(px, w, h, model, imageBoxes) {
   for (const b of imageBoxes || []) {
     const bw = Math.min(w, b.x1) - Math.max(0, b.x0), bh = Math.min(h, b.y1) - Math.max(0, b.y0);
     // a full-page image is the slide itself (a scan, an exported deck), not a picture on it
-    if (bw > 0 && bh > 0 && bw * bh < area * 0.8 && bw * bh > area * 0.004) boxes.push(b);
+    if (bw > 0 && bh > 0 && (b.found || bw * bh < area * 0.8) && bw * bh > area * 0.004) boxes.push(b);
   }
   // pictures are looked for on the analysis copy (same result at any render size), then scaled up
   const sm = model.small;
@@ -1088,14 +1108,24 @@ function paperEdges(orig, keep, w, h, model) {
  * Smart Invert on a dark page (any colour, gradients and vignettes included), then the style.
  * Returns false when the page's background is not dark after all, so the caller uses the plain invert.
  */
-function invertDarkPage(px, w, h, { gray, thr, post, preserve, windowSize, imageBoxes }) {
+function invertDarkPage(px, w, h, { gray, thr, post, preserve, windowSize, imageBoxes, regions, out }) {
   const model = backgroundModel(px, w, h);
   if (!model || model.meanY > 110) return false;
-  const keep = preserve ? keepMaskAt(px, w, h, model, imageBoxes) : null;
+  const pictures = regions ? picturesOf(regions) : null;
+  const keep = !preserve || (pictures && !pictures.length) ? null
+    : keepMaskAt(px, w, h, model, pictures ? pictures.map((r) => ({ ...pixelBox(r, w, h), found: true })) : imageBoxes);
+  const slide = keep && pictures ? px.slice() : null; // as it was, for telling the slide from the pictures on it
   const orig = keep ? px.slice() : null;
   if (keep) paperEdges(orig, keep, w, h, model);
   const keptRamp = thr ? rampLut(185, 230) : null;
-  inkMap(px, w, h, model, post || thr, gray, thr ? rampLut(150, 200) : null); // B&W: light tints straight to paper white
+  inkMap(px, w, h, model, post || thr, gray, thr && !slide ? rampLut(150, 200) : null); // B&W: light tints straight to paper white
+  if (slide) {
+    // the detector decided what stays: everything else of the cut-out is printed like the rest of the slide
+    const inked = (j) => { const i = j * 4, p = keep[j] ? orig : px; return p[i] < 245 || p[i + 1] < 245 || p[i + 2] < 245; };
+    const white = refineKeep(keep, slide, inked, w, h, regions);
+    const tint = thr ? rampLut(150, 200) : null;
+    for (let j = 0, i = 0; j < w * h; j++, i += 4) if (white[j]) px[i] = px[i + 1] = px[i + 2] = 255; else if (tint) px[i] = px[i + 1] = px[i + 2] = tint[px[i]];
+  }
   if (keep) {
     for (let j = 0, i = 0; j < w * h; j++, i += 4) {
       if (!keep[j]) continue;
@@ -1116,9 +1146,22 @@ function invertDarkPage(px, w, h, { gray, thr, post, preserve, windowSize, image
     // near-black only (every channel dark): deep reds and blues are colours, drawn by their edges like the rest
     for (let j = 0, i = 0; j < w * h; j++, i += 4) if (keep[j] && Math.max(orig[i], orig[i + 1], orig[i + 2]) < BW_SOLID) dark[j] = 1;
   }
+  const split = thr && slide ? splitKept(orig, keep, w, h, regions, false) : null;
+  if (split) evenTints(px, orig, w, h, split);
   if (thr) bwThreshold(px, w, h, windowSize);
   if (dark) for (let j = 0, i = 0; j < w * h; j++, i += 4) if (dark[j]) px[i] = px[i + 1] = px[i + 2] = 0;
+  if (regions) out.kept = split ? paintKept(px, orig, keep, w, h, split, false) : keep;
   return true;
+}
+
+/** A light slide: the style ran over all of it, so the pictures get their own pixels back (grey in the grey styles). */
+function restorePictures(px, orig, w, h, keep, gray) {
+  for (let j = 0, i = 0; j < w * h; j++, i += 4) {
+    if (!keep[j]) continue;
+    const l = gray ? luma8(orig[i], orig[i + 1], orig[i + 2]) : 0;
+    for (let c = 0; c < 3; c++) px[i + c] = gray ? l : orig[i + c];
+  }
+  return keep;
 }
 
 // ------------------------------------------------------------------ black & white
@@ -1198,15 +1241,24 @@ export function inkRemap(px, power = 1.45, satGain = 1.25) {
 // ------------------------------------------------------------------ filter chain
 /**
  * filters: any of "invert" (Smart Invert), "posterize" (Clear Background), "grayscale", "threshold" (B&W).
- * preserve: keep detected light diagram boxes un-inverted.
+ * preserve: keep diagrams and pictures as they are: the regions the detector found (lib/preserve/), or without any
+ * (regions null) whatever this file finds by itself.
+ * out.kept: 1 for every pixel of a picture that was kept.
  */
-export function applyFilters(px, w, h, filters, preserve = false, windowSize = 34, { imageBoxes = null } = {}) {
+export function applyFilters(px, w, h, filters, preserve = false, windowSize = 34, { imageBoxes = null, regions = null, out = {} } = {}) {
   const inv = filters.includes("invert"), gray = filters.includes("grayscale");
   const thr = filters.includes("threshold"), post = filters.includes("posterize");
   if (!inv && !gray && !thr && !post) return;
   if (isBlank(px, w, h)) { px.fill(255); return; }
   // dark pages: background-aware, hue-preserving invert (light pages forced to invert fall through to the plain one)
-  if (inv && invertDarkPage(px, w, h, { gray, thr, post, preserve, windowSize, imageBoxes })) return;
+  if (inv && invertDarkPage(px, w, h, { gray, thr, post, preserve, windowSize, imageBoxes, regions, out })) return;
+  const orig = preserve && picturesOf(regions).length ? px.slice() : null;
+  const keep = orig ? keepOnLight(orig, w, h, regions) : null, split = keep && thr ? splitKept(orig, keep, w, h, regions, true) : null;
+  styleLightPage(px, w, h, { inv, gray, thr, post, windowSize, preserve: preserve && !regions, beforeThreshold: split && windowSize ? () => evenTints(px, orig, w, h, split) : null });
+  if (orig) out.kept = split ? paintKept(px, orig, keep, w, h, split, true) : restorePictures(px, orig, w, h, keep, gray);
+}
+
+function styleLightPage(px, w, h, { inv, gray, thr, post, windowSize, preserve, beforeThreshold }) {
   const mask = inv && preserve ? regionMask(w, h, findDiagramRegions(px, w, h)) : null;
   const count = inv + gray + thr + post;
   if (inv && count === 1) {
@@ -1220,7 +1272,7 @@ export function applyFilters(px, w, h, filters, preserve = false, windowSize = 3
     for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = GRAY_CURVE[luma8(px[i], px[i + 1], px[i + 2])];
     return;
   }
-  if (thr && count === 1) { bwThreshold(px, w, h, windowSize); return; }
+  if (thr && count === 1) { beforeThreshold?.(); bwThreshold(px, w, h, windowSize); return; }
   for (let j = 0, i = 0; j < w * h; j++, i += 4) {
     let r = px[i], g = px[i + 1], b = px[i + 2];
     if (inv && !(mask && mask[j])) { r = 255 - r; g = 255 - g; b = 255 - b; }
@@ -1232,7 +1284,7 @@ export function applyFilters(px, w, h, filters, preserve = false, windowSize = 3
     px[i] = r; px[i + 1] = g; px[i + 2] = b;
   }
   // light page: highlighter tints go to paper white first, or the adaptive threshold traces their edges
-  if (thr) { if (!inv && windowSize) bwPrep(px, 205, 235); bwThreshold(px, w, h, windowSize); }
+  if (thr) { if (!inv && windowSize) bwPrep(px, 205, 235); beforeThreshold?.(); bwThreshold(px, w, h, windowSize); }
   if (!gray && !thr) inkRemap(px);
 }
 
@@ -1530,14 +1582,15 @@ function sharpen(px, w, h, amount, r) {
 }
 
 /**
- * Full per-page pipeline. msg: { filters, preserveImages, inkWeight, windowSize, masks, finalTouch, tune }.
+ * Full per-page pipeline. msg: { filters, preserveImages, regions, weight, windowSize, masks, finalTouch, tune }.
+ * regions: what the detector found on this page (shares of it); without them the page's own light boxes are kept.
+ * weight: "fine", "standard" or "bold" ink (keep.js); windowSize: its threshold window at this render size.
  * masks: the logo masks (zones.js) with a template (tpl) or a known shift for this page (track.js).
  * msg.maskShifts is set to where each mask was placed, so the page can show and reuse it.
  */
 export function processPage(px, w, h, msg) {
   const ft = msg.finalTouch;
-  const ink = msg.inkWeight;
-  const windowSize = msg.windowSize || (ink === "fine" || ink === "bold" ? INK_WINDOW[ink] : 34);
+  const windowSize = msg.windowSize || INK_WINDOW[msg.weight] || INK_WINDOW.standard;
   // Protect zones put back the original pixels and Invert zones flip them, so both need a copy of the page as rendered
   const orig = ft?.regions?.some((r) => r.action === "preserve" || r.action === "invert") ? px.slice() : null;
   const mode = resolveMode(msg.filters || [], ft);
@@ -1555,7 +1608,19 @@ export function processPage(px, w, h, msg) {
   // adaptive Black & White only inks marks darker than their surroundings, which would blank a dark page
   // that is not being inverted (light text on a dark background), so such pages use one global threshold
   const keepDark = filters.includes("threshold") && !filters.includes("invert") && !blank && !light;
-  if (!mode.skipAll && filters.length) applyFilters(px, w, h, filters, !!msg.preserveImages && !mode.skipAuto, keepDark ? 0 : windowSize, { imageBoxes: msg.imageBoxes });
+  if (!mode.skipAll && filters.length) {
+    const preserve = !!msg.preserveImages && !mode.skipAuto, regions = preserve && msg.regions ? msg.regions : null;
+    if (regions && !blank && picturesOf(regions).some(isWhole)) ownTones(px, { gray: filters.includes("grayscale"), thr: filters.includes("threshold") });
+    else {
+      const out = {};
+      applyFilters(px, w, h, filters, preserve, keepDark ? 0 : windowSize, { imageBoxes: msg.imageBoxes, regions, out });
+      if (msg.weight && filters.some((f) => f !== "invert")) {
+        const guard = regions ? guardMask(out.kept, w, h, regions) : null;
+        if (filters.includes("posterize") || filters.includes("threshold")) despeckle(px, w, h, guard);
+        inkWeight(px, w, h, strokeGrow(msg.weight, filters), guard);
+      }
+    }
+  }
   pageTouchUp(px, w, h, orig, ft);
   if (!mode.skipAll && msg.tune) applyTune(px, w, h, msg.tune);
   masks.forEach((m, k) => drawRegion(px, w, h, maskRegion(shiftMask(m, shifts[k]?.found ? shifts[k] : null)), null));

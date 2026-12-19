@@ -1,4 +1,5 @@
-import { processPage } from "./filters.js?v=770d395ae9";
+import { processPage } from "./filters.js?v=7920862e50";
+import { detectPage } from "./lib/preserve/detect.js?v=7920862e50";
 
 // Encodes in the worker when it can, so export sends back a small JPEG or PNG instead of the whole page's pixels
 // and the main thread stays free. Browsers without OffscreenCanvas in workers get the pixels and encode them there.
@@ -18,6 +19,7 @@ self.onmessage = async (event) => {
   const { id, buffer, width, height, msg } = event.data;
   try {
     const px = new Uint8ClampedArray(buffer);
+    if (msg.detect) { self.postMessage({ id, result: detectPage({ data: px, width, height, structure: msg.structure, pageIndex: msg.pageIndex }) }); return; }
     const t0 = performance.now();
     if (!msg.passthrough) processPage(px, width, height, msg);
     const ms = performance.now() - t0;

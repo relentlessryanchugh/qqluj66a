@@ -1,6 +1,6 @@
 // The Notes Enhancer's worker: finds what to preserve on a page, and turns page pixels into print-ready images.
-import { detectPage } from "../lib/preserve/detect.js?v=770d395ae9";
-import { enhancePage, packGray4 } from "./image.js?v=770d395ae9";
+import { detectPage } from "../lib/preserve/detect.js?v=7920862e50";
+import { enhancePage, packGray4 } from "./image.js?v=7920862e50";
 
 const canEncode = typeof OffscreenCanvas === "function" && typeof OffscreenCanvas.prototype.convertToBlob === "function";
 

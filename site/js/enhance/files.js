@@ -1,8 +1,8 @@
 // Steps 1 and 2: Upload, and Re-order & Merge.
-import { $, closeSource, el, formatBytes, moveItem, openPdfs, setupIntake, sortable } from "../tools/kit.js?v=770d395ae9";
-import { fileHash } from "./detector.js?v=770d395ae9";
-import { mergeFiles, set, state, totalSize } from "./store.js?v=770d395ae9";
-import { iconButton, ICON, plural } from "./ui.js?v=770d395ae9";
+import { $, closeSource, el, formatBytes, moveItem, openPdfs, setupIntake, sortable } from "../tools/kit.js?v=7920862e50";
+import { fileHash } from "./detector.js?v=7920862e50";
+import { mergeFiles, set, state, totalSize } from "./store.js?v=7920862e50";
+import { iconButton, ICON, plural } from "./ui.js?v=7920862e50";
 
 const MAX_BYTES = 200 * 1024 * 1024;
 let busy = false;

@@ -1,10 +1,12 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=770d395ae9";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=770d395ae9";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=770d395ae9";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=770d395ae9";
-import { track } from "./analytics.js?v=770d395ae9";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=770d395ae9";
-import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=770d395ae9";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=7920862e50";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=7920862e50";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=7920862e50";
+import { findKept } from "./preserve.js?v=7920862e50";
+import { BUILT_IN_SETUPS, MAX_SETUPS, SETUP_KEY, cleanSetupName, pickSetup, sameName, sameValue } from "./setups.js?v=7920862e50";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=7920862e50";
+import { track } from "./analytics.js?v=7920862e50";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=7920862e50";
+import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=7920862e50";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 /** The wireframe cards of the first card picker (1–4 per sheet), as presets of the catalog. */
@@ -34,7 +36,7 @@ const INVERT_HINTS = {
   all: "Every page is inverted, light ones too.",
 };
 const DEFAULTS = {
-  filters: [...PRESETS.color.filters], invert: "auto", preserve: true, ink: "fine",
+  filters: [...PRESETS.color.filters], invert: "auto", preserve: true, weight: "standard",
   paper: "a4", presetFilter: "all", presetId: DEFAULT_PRESET, lastPresetId: DEFAULT_PRESET, rows: 2, cols: 3, orientation: "landscape", margin: 5, order: "horizontal",
   dpi: 200, quality: "high", tune: { ...TUNE_DEFAULT }, cutLines: false, pageNumbers: false,
   notesFillStyle: "ruled", showNotesHeader: true, costPerPage: 2, currency: "₹",
@@ -85,7 +87,8 @@ function sanitizeSettings(saved) {
     // older saves kept invert inside filters
     invert: oneOf(s.invert, INVERT_MODES) ?? (Array.isArray(s.filters) ? (s.filters.includes("invert") ? "auto" : "off") : undefined),
     preserve: bool(s.preserve),
-    ink: oneOf(s.ink, Object.keys(INK_WINDOW)),
+    // "ink" is the name of the weight in older saves, when it only worked in Black & White
+    weight: oneOf(s.weight, Object.keys(INK_WINDOW)) ?? (Array.isArray(s.filters) && s.filters.includes("threshold") ? oneOf(s.ink, Object.keys(INK_WINDOW)) : undefined),
     paper: oneOf(s.paper, Object.keys(PAPER)),
     presetFilter: oneOf(s.presetFilter, PRESET_FILTERS),
     presetId: oneOf(s.presetId, [...PRESET_IDS, "custom"]),
@@ -518,19 +521,26 @@ function withInvert(filters, s = state.settings) {
   return s.invert === "off" ? filters.filter((f) => f !== "invert") : FILTER_ORDER.filter((f) => f === "invert" || filters.includes(f));
 }
 
-function filterMessage(page, filters, renderWidth, imageBoxes = null) {
+function filterMessage(page, filters, renderWidth, found = null, imageBoxes = null) {
   const s = state.settings;
   return {
     tune: tuneActive(s.tune) ? s.tune : undefined,
     filters: withInvert(filters),
-    imageBoxes,
+    regions: found?.regions || null,
+    imageBoxes, // only used when the detector could not read the page
     invertAll: s.invert === "all",
     preserveImages: s.preserve,
-    inkWeight: s.ink,
-    windowSize: inkWindowFor(INK_WINDOW[s.ink] || 34, renderWidth, page.size[0]), // as in export, at any DPI
+    weight: s.weight,
+    windowSize: inkWindowFor(INK_WINDOW[s.weight], renderWidth, page.size[0]), // as in export, at any DPI
     masks: masksFor(page),
     finalTouch: touchFor(page, withInvert(filters)),
   };
+}
+
+/** What Keep diagrams keeps on this page (preserve.js), or null when nothing would use it. */
+function keptOn(page, filters = state.settings.filters) {
+  const on = state.settings.preserve && withInvert(filters).length && !page.blank && !pageEdit(page)?.skipAutoPreserve;
+  return on ? findKept(page, pool) : null;
 }
 
 /** The page's own edits plus its zones (Protect zones only when a style changes pixels). */
@@ -572,10 +582,11 @@ async function updatePreview() {
     // zoomed in, the page is rendered bigger so small text stays sharp
     const width = Math.max(480, Math.min(state.zoom > 1 ? 2800 : 1800, Math.round((wrap.clientWidth - 40) * (window.devicePixelRatio || 1) * state.zoom)));
     const base = await baseImage(page, width);
+    const found = await keptOn(page);
     if (ctl.signal.aborted) return;
     const t0 = performance.now();
     // a note page prints as drawn: no style, mask or zone touches it
-    const msg = page.blank ? null : filterMessage(page, state.settings.filters, base.width, baseCache.key === page.key ? baseCache.boxes : null);
+    const msg = page.blank ? null : filterMessage(page, state.settings.filters, base.width, found, baseCache.key === page.key ? baseCache.boxes : null);
     const img = msg && needsWork(msg) ? await pool.run(base, msg, { signal: ctl.signal, urgent: true }) : base;
     if (ctl.signal.aborted) return;
     if (img.maskShifts && msg && storeShifts(page.key, msg.masks, img.maskShifts)) { positionLogoBox(); drawThumbMasks(page); syncLogoBar(); }
@@ -660,8 +671,10 @@ async function refreshPresetThumbs() {
     const { ctx, canvas } = await renderPage(page.source, page.index, { width: 360 });
     if (ctl.signal.aborted) return;
     const base = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const found = await keptOn(page, ["posterize"]);
+    if (ctl.signal.aborted) return;
     await Promise.all(Object.entries(PRESETS).map(async ([id, p]) => {
-      const msg = filterMessage(page, p.filters, base.width);
+      const msg = filterMessage(page, p.filters, base.width, found);
       const img = needsWork(msg) ? await pool.run(base, msg, { signal: ctl.signal }) : base;
       if (ctl.signal.aborted) return;
       const c = document.querySelector(`.preset[data-preset="${id}"] canvas`);
@@ -682,11 +695,11 @@ function syncControls() {
   document.querySelectorAll(".preset").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.preset === preset)));
   document.querySelectorAll("[data-filter]").forEach((cb) => { cb.checked = s.filters.includes(cb.dataset.filter); });
   $("#preserve").checked = s.preserve;
-  $("#preserve").disabled = s.invert === "off";
+  $("#preserve").disabled = !withInvert(s.filters).length; // Original colours, nothing inverted: every pixel stays anyway
   document.querySelectorAll("#invert-seg [data-invert]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.invert === s.invert)));
   $("#invert-hint").textContent = INVERT_HINTS[s.invert];
-  document.querySelectorAll("#ink-seg [data-ink]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ink === s.ink)));
-  const inkOn = s.filters.includes("threshold"); // ink weight only applies to Black & White
+  document.querySelectorAll("#ink-seg [data-ink]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ink === s.weight)));
+  const inkOn = s.filters.length > 0; // ink weight applies to every style, not to Original colours
   $("#ink-seg").classList.toggle("disabled", !inkOn);
   for (const b of $("#ink-seg").querySelectorAll("button")) b.disabled = !inkOn;
   $("#rows").value = s.rows;
@@ -744,7 +757,7 @@ function bindControls() {
   });
   document.querySelectorAll("#invert-seg [data-invert]").forEach((b) => { b.onclick = () => update({ invert: b.dataset.invert }); });
   $("#preserve").onchange = (e) => update({ preserve: e.target.checked }, { presets: true });
-  document.querySelectorAll("#ink-seg [data-ink]").forEach((b) => { b.onclick = () => update({ ink: b.dataset.ink }, { presets: true }); });
+  document.querySelectorAll("#ink-seg [data-ink]").forEach((b) => { b.onclick = () => update({ weight: b.dataset.ink }, { presets: true }); });
   const clampInt = (v) => Math.min(8, Math.max(1, Math.round(Number(v) || 1)));
   $("#rows").onchange = (e) => update({ rows: clampInt(e.target.value), ...toCustom() }, { preview: false });
   $("#cols").onchange = (e) => update({ cols: clampInt(e.target.value), ...toCustom() }, { preview: false });
@@ -1808,17 +1821,6 @@ function bindLayoutModes() {
 }
 
 // ------------------------------------------------------------------ saved setups
-// A setup is a named set of settings: style, layout, numbers and sharpness (not the price per page). Built-in ones
-// set only what their name promises; the student's own keep everything, in localStorage["setups.v1"].
-const SETUP_KEY = "setups.v1";
-const MAX_SETUPS = 20;
-const SETUP_FIELDS = ["filters", "invert", "preserve", "ink", "paper", "presetId", "rows", "cols", "orientation", "margin", "order", "dpi", "quality", "tune", "cutLines", "pageNumbers", "notesFillStyle", "showNotesHeader", "slideNumbers", "slideNumStart", "slideNumPos", "slideNumStyle"];
-const BUILT_IN_SETUPS = [
-  { id: "b:8up", name: "8-up revision", s: { filters: ["posterize", "grayscale"], invert: "auto", preserve: true, presetId: "8s-portrait-4x2", margin: 5, cutLines: false, pageNumbers: true, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "br" } },
-  { id: "b:3up", name: "3-up with ruled lines", s: { filters: ["posterize"], invert: "auto", preserve: true, presetId: "3s-wide-side-notes", notesFillStyle: "ruled", showNotesHeader: true, margin: 7.5, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "tl" } },
-  { id: "b:ink", name: "Max ink saving", s: { filters: ["posterize", "grayscale", "threshold"], invert: "auto", preserve: true, ink: "fine" } },
-];
-
 function loadSetups() {
   let raw = [];
   try { raw = JSON.parse(localStorage.getItem(SETUP_KEY) || "[]"); } catch (err) { console.warn("Saved setups could not be read.", err); }
@@ -1834,16 +1836,11 @@ function loadSetups() {
 function saveSetups() {
   try { localStorage.setItem(SETUP_KEY, JSON.stringify(setups.map(({ name, s }) => ({ name, s })))); return true; } catch (err) { console.warn("Setups could not be saved.", err); return false; }
 }
-const cleanSetupName = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 40) : "");
-const sameName = (a, b) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
-const pickSetup = (s) => Object.fromEntries(SETUP_FIELDS.map((k) => [k, Array.isArray(s[k]) ? [...s[k]] : s[k]]));
 const allSetups = () => [...BUILT_IN_SETUPS, ...setups];
 const setupById = (id) => allSetups().find((x) => x.id === id) || null;
 let setups = loadSetups();
 let activeSetup = null; // the setup picked last: it stays shown while the settings still match it
 let setupUndo = null;
-const sameValue = (a, b) => (Array.isArray(a) ? Array.isArray(b) && a.join() === b.join()
-  : a && typeof a === "object" ? !!b && typeof b === "object" && Object.keys({ ...a, ...b }).every((k) => a[k] === b[k]) : a === b);
 /** Whether the settings now are what setup x sets (custom-grid fields only count on a custom grid). */
 function setupMatches(x, s = state.settings) {
   const custom = (x.s.presetId ?? s.presetId) === "custom";
@@ -2147,7 +2144,7 @@ async function doExport() {
     };
     const { bytes, pipeline, sheets } = await exportPdf(pages, {
       ...state.settings, filters: withInvert(state.settings.filters), invertAll: state.settings.invert === "all", pageEdits: state.pageEdits, zones: state.zones,
-      masks, maskShift: knownShift, onMaskShifts,
+      masks, maskShift: knownShift, onMaskShifts, findKept: (page) => findKept(page, pool),
     }, {
       pool, signal: exportAbort.signal,
       onProgress: ({ done, total, stage }) => {
