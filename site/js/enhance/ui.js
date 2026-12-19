@@ -1,6 +1,6 @@
 // Small interface pieces the steps share: icons, dialogs, lazy thumbnails.
-import { renderPage } from "../engine.js?v=2e24e37401";
-import { el } from "../tools/ui.js?v=2e24e37401";
+import { renderPage } from "../engine.js?v=9545a89765";
+import { el } from "../tools/ui.js?v=9545a89765";
 
 const svg = (body, box = 24) => `<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const ICON = {

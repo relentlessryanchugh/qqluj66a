@@ -24,11 +24,11 @@
   <meta property="og:image:alt" content="A dark handwritten lecture slide turned into a clean white printable page by HipedUp">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/app.css?v=2e24e37401">
-  <link rel="stylesheet" href="css/tools.css?v=2e24e37401">
-  <link rel="stylesheet" href="css/workspace.css?v=2e24e37401">
+  <link rel="stylesheet" href="css/app.css?v=9545a89765">
+  <link rel="stylesheet" href="css/tools.css?v=9545a89765">
+  <link rel="stylesheet" href="css/workspace.css?v=9545a89765">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://hipedup.com/#organization","name":"HipedUp","url":"https://hipedup.com/","logo":"https://hipedup.com/icons/icon-512.png","alternateName":["Hiped Up","Hipedup","HypedUp","Hyped Up PDF"]},{"@type":"WebSite","@id":"https://hipedup.com/#website","name":"HipedUp","url":"https://hipedup.com/","publisher":{"@id":"https://hipedup.com/#organization"},"inLanguage":"en","alternateName":["Hiped Up","Hipedup","HypedUp","Hyped Up PDF"]},{"@type":"WebApplication","@id":"https://hipedup.com/#app","name":"HipedUp","url":"https://hipedup.com/","description":"Turn dark lecture slides into white, ink-saving PDFs. Smart invert, clean backgrounds, logo removal and up to 8 slides per page. Free, nothing uploaded.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (runs in a web browser)","browserRequirements":"Requires JavaScript and a modern web browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Smart invert for dark slides","Clear background","Black & White and Grayscale modes","Keeps diagrams and highlights","Logo and watermark removal","1, 2, 4, 6 or 8 slides per page","Merge several PDFs","Reorder and remove pages","Per-page brightness and contrast","Cut lines and page numbers","Note-taking sheets with ruled lines or a dot grid","Question practice sheets with rough-work space","Photos and screenshots alongside PDFs","Protect areas to keep diagrams exactly as they are","A4 or Letter, portrait or landscape","Files are processed in the browser and never uploaded"],"image":"https://hipedup.com/icons/og-image.png","publisher":{"@id":"https://hipedup.com/#organization"},"alternateName":["Hiped Up","Hipedup","HypedUp","Hyped Up PDF"]},{"@type":"FAQPage","@id":"https://hipedup.com/#faq","mainEntity":[{"@type":"Question","name":"How do I print dark PDF slides without wasting ink?","acceptedAnswer":{"@type":"Answer","text":"Open the PDF in HipedUp and keep the default style. Black and dark-coloured backgrounds become white and the text turns dark, so the printer only spends ink on the writing and diagrams."}},{"@type":"Question","name":"Are my files uploaded anywhere?","acceptedAnswer":{"@type":"Answer","text":"No. Your PDFs are read and processed inside your browser tab and never leave your device. There is no account and no upload limit."}},{"@type":"Question","name":"How many slides can I put on one page?","acceptedAnswer":{"@type":"Answer","text":"1, 2, 4, 6 or 8 slides per sheet, on A4 or Letter paper in portrait or landscape, with margins from 2.5 to 10 mm. Note-Taking sheets hold 3 or 4 slides with space to write beside them, and Question Practice sheets hold 2 or 4 questions with rough-work space."}},{"@type":"Question","name":"Will my diagrams and highlights survive?","acceptedAnswer":{"@type":"Answer","text":"Yes. White diagram boxes are detected and left alone, and coloured pen and highlighter ink is deepened so it still shows up in print."}},{"@type":"Question","name":"Can I remove a channel logo or watermark?","acceptedAnswer":{"@type":"Answer","text":"Yes. Draw up to 8 boxes, ovals or free shapes over logos and watermarks on one page. They are cleared on every page, and each one follows its logo if it moves a little from slide to slide."}},{"@type":"Question","name":"Is it HipedUp or Hyped Up?","acceptedAnswer":{"@type":"Answer","text":"It's HipedUp, spelled H-I-P-E-D-U-P, at hipedup.com. People often type it as Hyped Up, HypedUp or Hiped Up, and they all mean the same free tool for printing dark lecture slides."}},{"@type":"Question","name":"Does it cost anything?","acceptedAnswer":{"@type":"Answer","text":"HipedUp is free to use and runs in any modern web browser."}}]},{"@type":"HowTo","@id":"https://hipedup.com/#howto","name":"How to print dark lecture slides","description":"Turn dark lecture slide PDFs into white, ink-saving, print-ready pages in your browser.","tool":{"@type":"HowToTool","name":"HipedUp (free, in the browser)"},"step":[{"@type":"HowToStep","position":1,"name":"Drop in your PDFs","text":"Add one or more lecture PDFs. They are merged in order, and you can drag pages to reorder them or untick pages you don't need."},{"@type":"HowToStep","position":2,"name":"Pick a style","text":"Choose Color, Grayscale or Black & White. Smart invert turns black slides white, and you can remove a logo or watermark from every page in one go."},{"@type":"HowToStep","position":3,"name":"Choose a layout and download","text":"Fit 1, 2, 4, 6 or 8 slides on each A4 or Letter sheet, add cut lines or page numbers, and download a print-ready PDF."}]}]}</script>
-  <script type="module" src="js/app.js?v=2e24e37401"></script>
+  <script type="module" src="js/app.js?v=9545a89765"></script>
 </head>
 <body>
   <header class="topbar">
@@ -317,6 +317,10 @@
 
         <details class="group" open>
           <summary>Print layout</summary>
+          <div class="seg mode-pick" id="layout-mode" role="radiogroup" aria-label="Layout options">
+            <button type="button" role="radio" data-mode="simple">Simple</button>
+            <button type="button" role="radio" data-mode="advanced" title="Adds the margin, the gap between slides and a grid of your own">Advanced</button>
+          </div>
           <div class="preset-head">
             <span class="preset-label" id="preset-label">Slides</span>
             <span class="preset-count" id="preset-count" aria-live="polite"></span>
@@ -350,9 +354,27 @@
           </div>
           <label>Paper <select id="paper"><option value="a4">A4</option><option value="letter">Letter</option></select></label>
           <label id="order-wrap">Order <select id="order"><option value="horizontal">Across, then down</option><option value="vertical">Down, then across</option></select></label>
-          <label>Margin <input id="margin" type="range" min="2.5" max="10" step="0.5"><output id="margin-out"></output></label>
-          <label class="check"><input type="checkbox" id="cut-lines"> Cut lines between slides</label>
-          <label class="check" title="“1 / 12” at the bottom of every sheet"><input type="checkbox" id="page-numbers"> Sheet numbers</label>
+          <div id="advanced-opts" hidden>
+            <label>Margin <input id="margin" type="range" min="3" max="25" step="0.5"><output id="margin-out"></output></label>
+            <label>Gap between slides <input id="gap" type="range" min="0" max="20" step="0.5"><output id="gap-out"></output></label>
+            <button class="link" id="gap-auto" type="button" hidden>Back to automatic</button>
+          </div>
+          <figure class="sheet-preview"><svg id="sheet-svg" role="img" aria-label="Sheet layout preview"></svg><figcaption id="sheet-caption"></figcaption></figure>
+        </details>
+
+        <details class="group" open>
+          <summary>Sheet style</summary>
+          <span class="preset-label" id="paper-style-label">Paper</span>
+          <div class="picks five" id="paper-styles" role="radiogroup" aria-labelledby="paper-style-label"></div>
+          <span class="preset-label" id="separator-label">Between slides</span>
+          <div class="picks" id="separators" role="radiogroup" aria-labelledby="separator-label"></div>
+          <p class="muted small" id="separator-hint" hidden>Lines need two or more slides per sheet. Sharp or Rounded works with one.</p>
+          <label class="check" title="Dashed lines to cut along"><input type="checkbox" id="cut-lines"> Cut lines between slides</label>
+          <label class="check" title="At the bottom of every sheet"><input type="checkbox" id="page-numbers"> Sheet numbers</label>
+          <div class="seg num-opts" id="sheet-num-style" role="radiogroup" aria-label="Sheet number style" hidden>
+            <button type="button" role="radio" data-sheetnum="of" title="The sheet and how many there are">1 / 12</button>
+            <button type="button" role="radio" data-sheetnum="plain" title="The sheet alone">1</button>
+          </div>
           <label class="check" title="A number on every slide, counted from the start value"><input type="checkbox" id="slide-numbers"> Slide numbers</label>
           <div class="num-opts" id="num-opts" hidden>
             <div class="row2">
@@ -363,9 +385,9 @@
               <span class="seg-label">Style</span>
               <button type="button" role="radio" data-numstyle="plain" title="Small grey digits">Plain</button>
               <button type="button" role="radio" data-numstyle="pill" title="Digits on a small white badge: easy to read on any slide">Badge</button>
+              <button type="button" role="radio" data-numstyle="hash" title="A number sign in front, on a white badge">#12</button>
             </div>
           </div>
-          <figure class="sheet-preview"><svg id="sheet-svg" role="img" aria-label="Sheet layout preview"></svg><figcaption id="sheet-caption"></figcaption></figure>
         </details>
 
         <details class="group">

@@ -1,10 +1,11 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
-import { PDFArray, PDFDocument, PDFName, BlendMode, LineCapStyle, StandardFonts, degrees, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=2e24e37401";
-import { shiftMask, zoneRegions } from "./zones.js?v=2e24e37401";
-import { placeMasks } from "./track.js?v=2e24e37401";
-import { JPEG_QUALITY, capViewport, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, sheetDecor, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=2e24e37401";
+import { PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream, BlendMode, LineCapStyle, StandardFonts, appendBezierCurve, clip, closePath, concatTransformationMatrix, degrees, drawObject, endPath, fill, lineTo, moveTo, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=9545a89765";
+import { shiftMask, zoneRegions } from "./zones.js?v=9545a89765";
+import { placeMasks } from "./track.js?v=9545a89765";
+import { sheetOver, sheetUnder } from "./sheet-styles.js?v=9545a89765";
+import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=9545a89765";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -304,7 +305,7 @@ const abortError = (what = "Cancelled") => new DOMException(what, "AbortError");
 
 export class FilterPool {
   /** url: the worker script. It answers each job with { encoded }, { buffer } or, for any other output, { result }. */
-  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=2e24e37401", import.meta.url)) {
+  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=9545a89765", import.meta.url)) {
     this.size = size;
     this.url = url;
     this.workers = new Set();
@@ -323,7 +324,7 @@ export class FilterPool {
       if (!job) return;
       if (e.data.error) job.reject(new Error(e.data.error));
       else if (e.data.result) job.resolve(e.data.result);
-      else if (e.data.encoded) job.resolve({ encoded: new Uint8Array(e.data.encoded), width: job.width, height: job.height, filterMs: e.data.ms, maskShifts: e.data.shifts });
+      else if (e.data.encoded) job.resolve({ encoded: new Uint8Array(e.data.encoded), gray4: e.data.gray4, width: job.width, height: job.height, filterMs: e.data.ms, maskShifts: e.data.shifts });
       else { const img = new ImageData(new Uint8ClampedArray(e.data.buffer), job.width, job.height); img.filterMs = e.data.ms; img.maskShifts = e.data.shifts; job.resolve(img); }
     };
     w.onerror = (e) => this.#lose(w, new Error(`The image filter crashed${e.message ? `: ${e.message}` : ""}`));
@@ -444,7 +445,9 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
   if (pipeline === "vector") await placeVector(out, pages, libs, settings, geom, { onProgress, signal });
   else await placeRaster(out, pages, settings, geom, { pool, onProgress, signal });
 
-  if (settings.pageNumbers) await numberSheets(out, settings.margin);
+  const over = sheetOver(geom); // last, so a slide that touches the next one does not cover the line between them
+  if (over.length) for (const p of out.getPages()) drawShapes(p, over, geom);
+  if (settings.pageNumbers) await numberSheets(out, settings);
   onProgress({ done: pages.length, total: pages.length, stage: "Saving PDF" });
   const bytes = await out.save({ useObjectStreams: false });
   return { bytes, pipeline, sheets };
@@ -511,7 +514,7 @@ async function placeVector(out, pages, libs, settings, geom, { onProgress, signa
     const fit = pl.width / (sideways ? embedded.height : embedded.width);
     // pdf-lib rotates counter-clockwise about (x, y); /Rotate turns the page clockwise
     const anchor = { 0: [pl.x, pl.y], 90: [pl.x, pl.y + pl.height], 180: [pl.x + pl.width, pl.y + pl.height], 270: [pl.x + pl.width, pl.y] }[rot];
-    sheetPage.drawPage(embedded, { x: anchor[0], y: anchor[1], width: embedded.width * fit, height: embedded.height * fit, rotate: degrees(-rot) });
+    inSlot(sheetPage, pl, geom, () => sheetPage.drawPage(embedded, { x: anchor[0], y: anchor[1], width: embedded.width * fit, height: embedded.height * fit, rotate: degrees(-rot) }));
     drawDecor(sheetPage, pl, geom);
     number(sheetPage, pl);
     if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
@@ -534,11 +537,13 @@ async function placeImageVector(out, sheetPage, source, k, settings, geom, inver
   }
   const [pw, ph] = source.pageSizes[0];
   const pl = placeOnSheet(k, pw, ph, geom);
-  sheetPage.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
-  if (invert && (settings.invertAll || !(await isLightSourcePage(source, 0)))) {
-    sheetPage.drawRectangle({ x: pl.x, y: pl.y, width: pl.width, height: pl.height, color: rgb(1, 1, 1), blendMode: BlendMode.Difference });
-  }
-  if (settings.masks?.length) drawMasks(sheetPage, await vectorShifts(source, 0, settings), settings, (u, v) => [pl.x + u * pl.width, pl.y + (1 - v) * pl.height]);
+  const flip = invert && (settings.invertAll || !(await isLightSourcePage(source, 0)));
+  const shifts = settings.masks?.length ? await vectorShifts(source, 0, settings) : null;
+  inSlot(sheetPage, pl, geom, () => {
+    sheetPage.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
+    if (flip) sheetPage.drawRectangle({ x: pl.x, y: pl.y, width: pl.width, height: pl.height, color: rgb(1, 1, 1), blendMode: BlendMode.Difference });
+    if (shifts) drawMasks(sheetPage, shifts, settings, (u, v) => [pl.x + u * pl.width, pl.y + (1 - v) * pl.height]);
+  });
   drawDecor(sheetPage, pl, geom);
   return pl;
 }
@@ -626,8 +631,8 @@ async function isLightSourcePage(source, index) {
 async function placeRaster(out, pages, settings, geom, { pool, onProgress, signal }) {
   const per = geom.per;
   const mobile = isMobileDevice();
-  const png = settings.filters.includes("threshold");
-  const encodeAs = png ? { type: "image/png" } : { type: "image/jpeg", quality: JPEG_QUALITY[settings.quality] || JPEG_QUALITY.high };
+  const bw = settings.filters.includes("threshold"); // sharp edges and few tones: stored without loss
+  const encodeAs = bw ? { gray4: true, type: "image/png" } : { type: "image/jpeg", quality: JPEG_QUALITY[settings.quality] || JPEG_QUALITY.high };
   const tuned = tuneActive(settings.tune);
   const work = document.createElement("canvas");
   const encode = document.createElement("canvas");
@@ -638,9 +643,9 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
   const placeNext = async () => {
     const img = await inFlight.shift();
     if (signal?.aborted) throw abortError("Export cancelled");
+    const k = placed % per;
+    if (k === 0) sheetPage = newSheet(out, geom);
     if (img.note) {
-      const k = placed % per;
-      if (k === 0) sheetPage = newSheet(out, geom);
       placeNote(sheetPage, img.note, k, geom);
       placed++;
       onProgress({ done: placed, total: pages.length, stage: "Processing pages" });
@@ -651,13 +656,14 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
       encode.width = img.width;
       encode.height = img.height;
       encode.getContext("2d").putImageData(img, 0, 0);
-      bytes = await canvasToBytes(encode, png, encodeAs.quality);
+      bytes = await canvasToBytes(encode, bw, encodeAs.quality);
     }
-    const im = png ? await out.embedPng(bytes) : await out.embedJpg(bytes);
-    const k = placed % per;
-    if (k === 0) sheetPage = newSheet(out, geom);
-    const pl = placeOnSheet(k, im.width, im.height, geom);
-    sheetPage.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height });
+    const pl = placeOnSheet(k, img.width, img.height, geom);
+    if (img.gray4) inSlot(sheetPage, pl, geom, () => drawGray4(sheetPage, img, pl, k));
+    else {
+      const im = bw ? await out.embedPng(bytes) : await out.embedJpg(bytes);
+      inSlot(sheetPage, pl, geom, () => sheetPage.drawImage(im, { x: pl.x, y: pl.y, width: pl.width, height: pl.height }));
+    }
     drawDecor(sheetPage, pl, geom);
     number(sheetPage, pl);
     placed++;
@@ -702,14 +708,36 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
   }
 }
 
-/** A new sheet with its note zones (border, header, lines or dots) and cut lines already drawn as vectors. */
+/** A new sheet with its paper pattern and note zones already drawn as vectors. */
 function newSheet(out, geom) {
   const page = out.addPage(geom.sheet);
-  drawShapes(page, sheetDecor(geom), geom);
+  drawShapes(page, sheetUnder(geom), geom);
   return page;
 }
 
-/** The frame around one placed slide, on sheets with note zones. */
+/** Draw a slide in its place: on white where the paper has a pattern (a PDF page may leave its background open), and cut to round corners. */
+function inSlot(page, pl, geom, draw) {
+  const r = cornerRadius(pl, geom), { x, y, width: w, height: h } = pl;
+  const k = r * 0.5523; // a quarter circle as a Bezier curve
+  page.pushOperators(pushGraphicsState(), ...(r ? [
+    moveTo(x + r, y), lineTo(x + w - r, y), appendBezierCurve(x + w - r + k, y, x + w, y + r - k, x + w, y + r), lineTo(x + w, y + h - r), appendBezierCurve(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h),
+    lineTo(x + r, y + h), appendBezierCurve(x + r - k, y + h, x, y + h - r + k, x, y + h - r), lineTo(x, y + r), appendBezierCurve(x, y + r - k, x + r - k, y, x + r, y), closePath(), clip(), endPath(),
+  ] : []));
+  if (geom.paperStyle !== "blank") page.drawRectangle({ x, y, width: w, height: h, color: rgb(1, 1, 1) });
+  draw();
+  page.pushOperators(popGraphicsState());
+}
+
+/** A Black & White slide: 4-bit grey rows, already compressed by the worker, stored as they are. */
+function drawGray4(page, img, pl, k) {
+  const { context } = page.doc, dict = context.obj({});
+  for (const [key, v] of Object.entries({ Type: "XObject", Subtype: "Image", ColorSpace: "DeviceGray", Filter: "FlateDecode" })) dict.set(PDFName.of(key), PDFName.of(v));
+  for (const [key, v] of Object.entries({ Width: img.width, Height: img.height, BitsPerComponent: 4 })) dict.set(PDFName.of(key), PDFNumber.of(v));
+  const name = page.node.newXObject(`Slide${k + 1}`, context.register(PDFRawStream.of(dict, img.encoded)));
+  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(pl.width, 0, 0, pl.height, pl.x, pl.y), drawObject(name), popGraphicsState());
+}
+
+/** The border around one placed slide. */
 function drawDecor(page, pl, geom) {
   drawShapes(page, slotDecor(pl, geom), geom);
 }
@@ -730,16 +758,17 @@ function drawShapes(page, shapes, geom) {
   }
 }
 
-/** "n / total" centred in the bottom margin, sized to fit it, so it never touches a slide. */
-async function numberSheets(doc, marginMm) {
+/** "n / total", or just "n", centred in the bottom margin, sized to fit it, so it never touches a slide. */
+async function numberSheets(doc, settings) {
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const m = marginPt(marginMm);
+  const m = marginPt(settings.margin);
   const size = Math.min(8, m * 0.75);
   const y = (m - font.heightAtSize(size, { descender: false })) / 2;
   const pages = doc.getPages();
   pages.forEach((p, i) => {
-    const text = `${i + 1} / ${pages.length}`;
-    const { width } = p.getSize();
-    p.drawText(text, { x: (width - font.widthOfTextAtSize(text, size)) / 2, y, size, font, color: rgb(0.45, 0.45, 0.5) });
+    const text = settings.pageNumberStyle === "plain" ? String(i + 1) : `${i + 1} / ${pages.length}`;
+    const w = font.widthOfTextAtSize(text, size), x = (p.getWidth() - w) / 2;
+    if (settings.paperStyle && settings.paperStyle !== "blank") p.drawRectangle({ x: x - 3, y: y - 1.5, width: w + 6, height: size + 1, color: rgb(1, 1, 1) }); // clear of the paper's lines
+    p.drawText(text, { x, y, size, font, color: rgb(0.45, 0.45, 0.5) });
   });
 }

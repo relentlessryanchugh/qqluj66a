@@ -494,3 +494,15 @@ export function inkWeight(px, w, h, grow, guard = null) {
   }
   return px;
 }
+
+/** RGBA to 4-bit grey rows, two pixels a byte: how Black & White pages are stored. null when the page has colour. */
+export function packGray4(px, w, h) {
+  const row = (w + 1) >> 1, out = new Uint8Array(row * h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+    const v = px[i];
+    if (Math.abs(v - px[i + 1]) > 8 || Math.abs(v - px[i + 2]) > 8) return null;
+    const q = (v + 8) / 17 | 0;
+    out[y * row + (x >> 1)] |= x & 1 ? q : q << 4;
+  }
+  return out;
+}

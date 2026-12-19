@@ -19,6 +19,23 @@
 .thumb.off .keep-tag { opacity: .45; }
 .keep-count { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 12px 0; font-size: 13px; color: var(--ink-2); }
 
+/* sheet style: paper, lines between slides, and how the outline preview shows them */
+.mode-pick { margin: 0 0 12px; }
+.mode-pick button { flex: 1; }
+.picks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 12px; }
+.picks.five { grid-template-columns: repeat(5, 1fr); }
+.picks button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 4px 2px 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font-size: 11px; line-height: 1.2; cursor: pointer; }
+.picks button:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.picks button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
+.picks svg { width: 100%; max-width: 60px; border: 1px solid #d5d5cd; border-radius: 5px; background: #fff; } /* paper is white in dark mode too */
+.picks .sheet-fill { stroke: #a9aab2; }
+.sample-slide { fill: #dcdce2; }
+.sample-slide.sharp, .sample-slide.rounded { stroke: #0E0E12; stroke-width: 2.5; }
+.sample-line { stroke: #0E0E12; stroke-width: 2; }
+.sheet-zone.solid { fill: var(--card); }
+.sheet-line, .sheet-slot.framed { stroke: color-mix(in srgb, var(--ink) 75%, var(--card)); }
+#gap-auto { margin-bottom: 8px; }
+
 @media (max-width: 620px) {
   .keep-bar { flex-direction: column; align-items: flex-start; padding: 4px 12px 10px; }
   .keep-bar p { flex: none; width: 100%; white-space: normal; }

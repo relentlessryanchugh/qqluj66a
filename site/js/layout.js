@@ -12,10 +12,10 @@ export function sheetSize(paper = "a4", orientation = "portrait") {
   return orientation === "landscape" ? [h, w] : [w, h];
 }
 
-export function marginPt(mm) {
-  const v = Number(mm) || 5;
-  return Math.min(10, Math.max(2.5, v)) * MM;
-}
+export const MARGIN_MM = [3, 25]; // most printers cut off anything closer to the edge than 3 mm
+export const GAP_MM = [0, 20];
+const within = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
+export const marginPt = (mm) => within(Number(mm) || 5, MARGIN_MM) * MM;
 
 // ------------------------------------------------------------------ print layouts
 /*
@@ -30,7 +30,7 @@ export function marginPt(mm) {
  */
 export const NOTE_FILLS = ["blank", "ruled", "dots"];
 export const PRESET_FILTERS = ["all", "1", "2", "3", "4", "5", "6", "7", "8", "9", "custom"];
-const G = 0.025; // gap between neighbouring slides, rows and note zones
+const G = 0.025; // automatic gap between neighbouring slides and rows, and beside note zones
 const SG = 0.015; // gap between a slide and the strip of lines that belongs to it
 const RULE_MM = 6.5, DOT_MM = 5, HEADER_MM = 7, ZONE_PAD_MM = 3, RADIUS_MM = 2.5;
 const FULL = { x: 0, y: 0, w: 1, h: 1 };
@@ -38,25 +38,37 @@ const FULL = { x: 0, y: 0, w: 1, h: 1 };
 /**
  * rows × cols slides inside `region`, numbered across (1 2 / 3 4) or down (1 3 / 2 4). Each row can carry a
  * strip of note space below (or above) its slides: `strip` is that strip's share of the row's height.
+ * gx, gy: the gaps between columns and rows. regrid(gx, gy) is the same grid with other gaps.
  */
-function grid(rows, cols, order = "across", region = FULL, { strip = 0, stripPos = "below", header = false } = {}) {
+function grid(rows, cols, order = "across", region = FULL, { strip = 0, stripPos = "below", header = false, gx = G, gy = G } = {}) {
   const slideBoxes = [], noteZones = [], cuts = [];
-  const rowH = (region.h - G * (rows - 1)) / rows, colW = (region.w - G * (cols - 1)) / cols;
+  const regrid = (x, y) => grid(rows, cols, order, region, { strip, stripPos, header, gx: roomy(x, cols, region.w), gy: roomy(y, rows, region.h) });
+  const rowH = (region.h - gy * (rows - 1)) / rows, colW = (region.w - gx * (cols - 1)) / cols;
   for (let r = 0; r < rows; r++) {
-    const top = region.y + r * (rowH + G);
+    const top = region.y + r * (rowH + gy);
     const stripH = strip ? rowH * strip : 0;
     const slideH = strip ? rowH - stripH - SG : rowH;
     const slideY = strip && stripPos === "above" ? top + stripH + SG : top;
     if (strip) noteZones.push({ x: region.x, y: stripPos === "above" ? top : top + rowH - stripH, w: region.w, h: stripH, header });
     for (let c = 0; c < cols; c++) {
       const n = order === "down" ? c * rows + r + 1 : r * cols + c + 1;
-      slideBoxes.push({ x: region.x + c * (colW + G), y: slideY, w: colW, h: slideH, n });
-      if (c > 0) { const x = region.x + c * (colW + G) - G / 2; cuts.push([x, slideY, x, slideY + slideH]); }
+      slideBoxes.push({ x: region.x + c * (colW + gx), y: slideY, w: colW, h: slideH, n });
+      if (c > 0) { const x = region.x + c * (colW + gx) - gx / 2; cuts.push([x, slideY, x, slideY + slideH]); }
     }
-    if (r > 0) { const y = top - G / 2; cuts.push([region.x, y, region.x + region.w, y]); }
+    if (r > 0) { const y = top - gy / 2; cuts.push([region.x, y, region.x + region.w, y]); }
   }
   slideBoxes.sort((a, b) => a.n - b.n);
-  return { slideBoxes, noteZones, cuts };
+  return { slideBoxes, noteZones, cuts, regrid };
+}
+/** A gap, kept small enough that n slides still get half of the room they share. */
+const roomy = (gap, n, room) => (n > 1 ? Math.min(gap, room / 2 / (n - 1)) : gap);
+/** One large slide with two small ones below it. */
+function feature(gx = G, gy = G) {
+  const large = (1 - gy) * 0.62, top = large + gy, w = (1 - gx) / 2, h = 1 - top;
+  return {
+    slideBoxes: [{ x: 0, y: 0, w: 1, h: large, n: 1 }, { x: 0, y: top, w, h, n: 2 }, { x: w + gx, y: top, w, h, n: 3 }],
+    cuts: [[0, large + gy / 2, 1, large + gy / 2], [0.5, top, 0.5, 1]], regrid: (x, y) => feature(roomy(x, 2, 1), roomy(y, 2, 1)),
+  };
 }
 /** A single note zone. */
 const zone = (x, y, w, h, header = false) => ({ x, y, w, h, header });
@@ -79,11 +91,11 @@ const strips = (rows, cols, order, strip, stripPos = "below") =>
 
 const slug = (s) => s.toLowerCase().replace(/×/g, "x").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 /** name, subtitle, orientation, order, boxStyle, geometry */
-function P(slides, name, subtitle, orientation, order, boxStyle, geo) {
-  const { slideBoxes, noteZones = [], cuts = [], align = { x: "center", y: "center" } } = geo;
+function P(slides, name, subtitle, orientation, order, boxStyle, geo, id = slug(name)) {
+  const { slideBoxes, noteZones = [], cuts = [], align = { x: "center", y: "center" }, regrid } = geo;
   return {
-    id: `${slides}s-${slug(name)}`, slides, badge: `${slides}S`, name, subtitle, orientation, order,
-    boxStyle: noteZones.length ? boxStyle : "none", slideBoxes, noteZones, cuts, align,
+    id: `${slides}s-${id}`, slides, badge: `${slides}S`, name, subtitle, orientation, order,
+    boxStyle: noteZones.length ? boxStyle : "none", slideBoxes, noteZones, cuts, align, regrid,
     hasNotes: noteZones.length > 0, hasHeader: noteZones.some((z) => z.header),
   };
 }
@@ -109,10 +121,12 @@ export const PRINT_PRESETS = [
   P(2, "Wide Notes", "1×2 · P · Round", PO, "across", R, rowAndNotes(2, 0.24, 0.72)),
   // ---- 3 slides
   P(3, "3-Slide Classic", "3×1 · Portrait", PO, "across", N, grid(3, 1)),
+  P(3, "1 Large + 2 Small", "1+2 · Portrait", PO, "across", N, feature(), "large-portrait"),
   P(3, "Margin Notes", "3×1 · P · Round", PO, "across", R, sideColumn(3, 0.76, 0.2, "right")),
   P(3, "Left Margin", "3×1 · P · Sharp", PO, "across", S, sideColumn(3, 0.76, 0.2, "left")),
   P(3, "Wide Side Notes", "3×1 · L · Round", LA, "across", R, sideColumn(3, 0.34, 0.62, "right")),
   P(3, "3-Col Strip", "1×3 · Landscape", LA, "across", N, grid(1, 3)),
+  P(3, "1 Large + 2 Small", "1+2 · Landscape", LA, "across", N, feature(), "large-landscape"),
   P(3, "Row + Notes", "1×3 · L · Round", LA, "across", R, rowAndNotes(3, 0.3, 0.66)),
   P(3, "Top + Big Notes", "1×3 · P · Round", PO, "across", R, rowAndNotes(3, 0.18, 0.78)),
   // ---- 4 slides
@@ -176,10 +190,19 @@ export function chosenPreset(s) {
   return presetById(s.presetId) || presetById(DEFAULT_PRESET);
 }
 
-/** Everything the preview and the PDF writer need: { preset, sheet, per, marginMm, fill, header, cutLines }. */
+/** A layout with a gap in mm between its slides, or as designed when there is none (null: automatic). */
+function withGap(preset, gap, [W, H], marginMm) {
+  if (!Number.isFinite(gap)) return preset;
+  const v = within(gap, GAP_MM) * MM, m = 2 * marginPt(marginMm);
+  const { slideBoxes, noteZones = [], cuts } = preset.regrid(v / (W - m), v / (H - m));
+  return { ...preset, slideBoxes, cuts, noteZones: noteZones.length ? noteZones : preset.noteZones };
+}
+
+/** Everything the preview and the PDF writer need: the preset with its boxes, the sheet size and what is drawn on it. */
 export function resolveLayout(s, preset = chosenPreset(s)) {
+  const sheet = sheetSize(s.paper, preset.orientation);
   return {
-    preset, per: preset.slides, sheet: sheetSize(s.paper, preset.orientation), marginMm: s.margin,
+    preset: withGap(preset, s.gap, sheet, s.margin), per: preset.slides, sheet, marginMm: s.margin, paperStyle: s.paperStyle || "blank", separator: s.separator || "none",
     fill: NOTE_FILLS.includes(s.notesFillStyle) ? s.notesFillStyle : "ruled", header: s.showNotesHeader !== false, cutLines: !!s.cutLines,
     slideNums: s.slideNumbers ? { start: Number.isInteger(s.slideNumStart) ? s.slideNumStart : 1, corner: NUM_CORNERS.includes(s.slideNumPos) ? s.slideNumPos : "br", style: NUM_STYLES.includes(s.slideNumStyle) ? s.slideNumStyle : "pill" } : null,
   };
@@ -207,14 +230,16 @@ export function placeOnSheet(k, slideW, slideH, g) {
  * Vector shapes, as plain data both the PDF writer and the SVG previews draw. g is the grey level (0 black, 1 white):
  * { t: "line", x1, y1, x2, y2, w, g, dash?, cap? } | { t: "rect", x, y, w, h, lw, g, r? } | { t: "text", x, y, size, g, text }
  */
-/** Note zones (border, header, lines or dots) and cut lines: drawn once per sheet. */
+/** Ruled and dotted note space covers the sheet's own paper pattern; blank note space lets it through. */
+const noteGround = (g) => (g.fill !== "blank" && g.paperStyle && g.paperStyle !== "blank" ? 1 : undefined);
+/** Note zones (border, header, lines or dots): drawn once per sheet. */
 export function sheetDecor(g, { mini = false } = {}) {
   const out = [];
   const pad = ZONE_PAD_MM * MM;
   const r = g.preset.boxStyle === "rounded" ? RADIUS_MM * MM : 0;
   for (const z of g.preset.noteZones) {
     const b = boxToSheet(z, g), top = b.y + b.h;
-    out.push({ t: "rect", x: b.x, y: b.y, w: b.w, h: b.h, lw: 0.6, g: 0.75, r, zone: true });
+    out.push({ t: "rect", x: b.x, y: b.y, w: b.w, h: b.h, lw: 0.6, g: 0.75, r, bg: noteGround(g), zone: true });
     let fillTop = top;
     // a "Notes" header bar where the zone asks for one and is big enough to hold it and still leave room to write
     if (z.header && g.header && b.h >= 28 * MM && b.w >= 22 * MM) {
@@ -224,12 +249,6 @@ export function sheetDecor(g, { mini = false } = {}) {
       fillTop = top - hh;
     }
     out.push(...noteFill(b, fillTop, g.fill, pad, mini ? 3 : 1));
-  }
-  if (g.cutLines) {
-    for (const c of g.preset.cuts) {
-      const a = boxToSheet({ x: c[0], y: c[1], w: 0, h: 0 }, g), z = boxToSheet({ x: c[2], y: c[3], w: 0, h: 0 }, g);
-      out.push({ t: "line", x1: a.x, y1: a.y, x2: z.x, y2: z.y, w: 0.4, g: 0.76, dash: [3, 3] });
-    }
   }
   return out;
 }
@@ -263,22 +282,23 @@ export function notePageDecor(pl, g) {
   const b = { x: pl.x, y: pl.y, w: pl.width, h: pl.height };
   const r = g.preset.boxStyle === "rounded" ? Math.min(RADIUS_MM * MM, b.w / 6, b.h / 6) : 0;
   const pad = Math.min(ZONE_PAD_MM * MM, b.w / 8, b.h / 8);
-  return [{ t: "rect", x: b.x, y: b.y, w: b.w, h: b.h, lw: 0.6, g: 0.75, r, zone: true }, ...noteFill(b, b.y + b.h, g.fill, pad)];
+  const [edge] = framed(g) ? slotDecor(pl, g) : [{ t: "rect", x: b.x, y: b.y, w: b.w, h: b.h, lw: 0.6, g: 0.75, r }];
+  return [{ ...edge, bg: noteGround(g), zone: true }, ...noteFill(b, b.y + b.h, g.fill, pad)];
 }
 
 // ------------------------------------------------------------------ slide numbers
 export const NUM_CORNERS = ["tl", "tr", "bl", "br"];
-export const NUM_STYLES = ["plain", "pill"];
-const DIGIT_EM = 0.556; // every digit of Helvetica is 556/1000 em wide, so a number's width is known without the font
+export const NUM_STYLES = ["plain", "pill", "hash"];
+const DIGIT_EM = 0.556; // "#" and every digit of Helvetica is 556/1000 em wide, so a number's width is known without the font
 
 /**
  * Slide number n inside a corner of a placed slide (pl from placeOnSheet), sized to the slide.
- * style "plain": grey digits; "pill": dark digits on a small white badge, readable on any slide.
+ * style "plain": grey digits; "pill": dark digits on a small white badge, readable on any slide; "hash": "#12" on one.
  */
 export function slideNumberDecor(pl, n, { corner = "br", style = "pill" } = {}) {
-  const text = String(n);
+  const text = style === "hash" ? `#${n}` : String(n);
   const size = Math.max(5.5, Math.min(9, pl.height * 0.06));
-  const pill = style === "pill";
+  const pill = style !== "plain";
   const padX = pill ? size * 0.45 : 0;
   const h = pill ? size * 1.4 : size;
   const w = text.length * DIGIT_EM * size + 2 * padX;
@@ -291,8 +311,12 @@ export function slideNumberDecor(pl, n, { corner = "br", style = "pill" } = {}) 
   return out;
 }
 
-/** A hairline frame around each slide on sheets with note zones, so a white slide still has an edge. */
+const framed = (g) => g.separator === "sharp" || g.separator === "rounded";
+/** Radius of a slide's corners: only the Rounded border has any. */
+export const cornerRadius = (pl, g) => (g.separator === "rounded" ? Math.min(3.5 * MM, pl.width * 0.05, pl.height * 0.09) : 0);
+/** The border around each slide; on sheets with note zones at least a hairline, so a white slide still has an edge. */
 export function slotDecor(pl, g) {
+  if (framed(g)) return [{ t: "rect", x: pl.x, y: pl.y, w: pl.width, h: pl.height, lw: 1, g: 0.2, r: cornerRadius(pl, g), frame: true }];
   return g.preset.hasNotes ? [{ t: "rect", x: pl.x, y: pl.y, w: pl.width, h: pl.height, lw: 0.5, g: 0.82 }] : [];
 }
 

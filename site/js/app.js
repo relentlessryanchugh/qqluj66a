@@ -1,14 +1,16 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=2e24e37401";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=2e24e37401";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=2e24e37401";
-import { keptFor } from "./preserve.js?v=2e24e37401";
-import { keepControls } from "./preserve-ui.js?v=2e24e37401";
-import { BUILT_IN_SETUPS, MAX_SETUPS, SETUP_KEY, cleanSetupName, pickSetup, sameName, sameValue } from "./setups.js?v=2e24e37401";
-import { migrateLayout, migratePreset } from "./old-settings.js?v=2e24e37401";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=2e24e37401";
-import { track } from "./analytics.js?v=2e24e37401";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=2e24e37401";
-import { DEFAULT_PRESET, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, marginPt, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi, sheetDecor, slideNumberDecor, slotDecor } from "./layout.js?v=2e24e37401";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=9545a89765";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=9545a89765";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=9545a89765";
+import { keptFor } from "./preserve.js?v=9545a89765";
+import { keepControls } from "./preserve-ui.js?v=9545a89765";
+import { BUILT_IN_SETUPS, MAX_SETUPS, SETUP_KEY, cleanSetupName, pickSetup, sameName, sameValue } from "./setups.js?v=9545a89765";
+import { migrateLayout, migratePreset } from "./old-settings.js?v=9545a89765";
+import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=9545a89765";
+import { PAPER_STYLES, SEPARATORS } from "./sheet-styles.js?v=9545a89765";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=9545a89765";
+import { track } from "./analytics.js?v=9545a89765";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=9545a89765";
+import { DEFAULT_PRESET, GAP_MM, MARGIN_MM, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi } from "./layout.js?v=9545a89765";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 const $ = (sel) => document.querySelector(sel);
@@ -27,6 +29,7 @@ const DEFAULTS = {
   filters: [...PRESETS.color.filters], invert: "auto", preserve: true, weight: "standard",
   paper: "a4", presetFilter: "all", presetId: DEFAULT_PRESET, lastPresetId: DEFAULT_PRESET, rows: 2, cols: 3, orientation: "landscape", margin: 5, order: "horizontal",
   dpi: 200, quality: "high", tune: { ...TUNE_DEFAULT }, cutLines: false, pageNumbers: false,
+  advanced: false, gap: null, paperStyle: "blank", separator: "none", pageNumberStyle: "of", // gap: mm, or null for the layout's own
   notesFillStyle: "ruled", showNotesHeader: true, costPerPage: 2, currency: "₹",
   slideNumbers: false, slideNumStart: 1, slideNumPos: "br", slideNumStyle: "pill",
 };
@@ -84,7 +87,13 @@ function sanitizeSettings(saved) {
     rows: int(s.rows, 1, 8),
     cols: int(s.cols, 1, 8),
     orientation: oneOf(s.orientation, ["portrait", "landscape"]),
-    margin: num(s.margin, 2.5, 10),
+    margin: typeof s.margin === "number" && s.margin >= 0 && s.margin <= MARGIN_MM[1] ? Math.max(MARGIN_MM[0], s.margin) : undefined, // was 2.5 mm at least
+    // a margin or grid of one's own was always in view before there was an Advanced tab
+    advanced: bool(s.advanced) ?? ((typeof s.margin === "number" && s.margin !== DEFAULTS.margin) || s.presetId === "custom" ? true : undefined),
+    gap: s.gap === null ? null : num(s.gap, ...GAP_MM),
+    paperStyle: oneOf(s.paperStyle, PAPER_STYLES.map((x) => x.id)),
+    separator: oneOf(s.separator, SEPARATORS.map((x) => x.id)),
+    pageNumberStyle: oneOf(s.pageNumberStyle, ["of", "plain"]),
     order: oneOf(s.order, ["horizontal", "vertical"]),
     // older saves held a 100–300 slider value: it becomes the nearest of 150, 200 and 300
     dpi: typeof s.dpi === "number" && Number.isFinite(s.dpi) ? snapDpi(s.dpi) : undefined,
@@ -403,7 +412,7 @@ function drawNotePage(ctx, w, h, size) {
 /** What a note page's drawing depends on: when it changes, the note thumbnails and preview are drawn again. */
 function notePageKey() {
   const s = state.settings;
-  return [s.notesFillStyle, chosenPreset(s).id, s.rows, s.cols, s.paper, s.margin, s.orientation].join("|");
+  return [s.notesFillStyle, chosenPreset(s).id, s.rows, s.cols, s.paper, s.margin, s.gap, s.separator, s.orientation].join("|");
 }
 function redrawNotePages() {
   const key = notePageKey();
@@ -660,15 +669,7 @@ function syncControls() {
   $("#cols").value = s.cols;
   $("#paper").value = s.paper;
   $("#order").value = s.order;
-  $("#margin").value = s.margin;
-  $("#margin-out").textContent = `${Number(s.margin).toFixed(1)} mm on every side`;
-  $("#cut-lines").checked = s.cutLines;
-  $("#page-numbers").checked = s.pageNumbers;
-  $("#slide-numbers").checked = s.slideNumbers;
-  $("#num-opts").hidden = !s.slideNumbers;
-  if (document.activeElement !== $("#num-start")) $("#num-start").value = s.slideNumStart;
-  $("#num-pos").value = s.slideNumPos;
-  document.querySelectorAll("#num-style [data-numstyle]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.numstyle === s.slideNumStyle)));
+  syncSheetStyle(s);
   syncLayoutMode();
   syncSetups();
   syncQuality();
@@ -719,18 +720,7 @@ function bindControls() {
   $("#cols").onchange = (e) => update({ cols: clampInt(e.target.value), ...toCustom() }, { preview: false });
   $("#paper").onchange = (e) => update({ paper: e.target.value }, { preview: false });
   $("#order").onchange = (e) => update({ order: e.target.value }, { preview: false });
-  $("#margin").oninput = (e) => update({ margin: Number(e.target.value) }, { preview: false });
-  $("#cut-lines").onchange = (e) => update({ cutLines: e.target.checked }, { preview: false });
-  $("#page-numbers").onchange = (e) => update({ pageNumbers: e.target.checked }, { preview: false });
-  $("#slide-numbers").onchange = (e) => update({ slideNumbers: e.target.checked }, { preview: false });
-  $("#num-start").oninput = (e) => {
-    const v = Number(e.target.value);
-    e.target.setCustomValidity(Number.isInteger(v) && v >= 0 && v <= 9999 ? "" : "Use a whole number from 0 to 9999.");
-    if (e.target.value !== "" && !e.target.validationMessage) update({ slideNumStart: v }, { preview: false });
-  };
-  $("#num-start").onchange = (e) => { if (e.target.validationMessage) e.target.reportValidity(); };
-  $("#num-pos").onchange = (e) => update({ slideNumPos: NUM_CORNERS.includes(e.target.value) ? e.target.value : "br" }, { preview: false });
-  document.querySelectorAll("#num-style [data-numstyle]").forEach((b) => { b.onclick = () => update({ slideNumStyle: b.dataset.numstyle }, { preview: false }); });
+  bindSheetStyle((patch) => update(patch, { preview: false }));
   $("#add-note").onclick = insertNotePage;
   document.querySelectorAll("#dpi-seg [data-dpi]").forEach((b) => { b.onclick = () => update({ dpi: snapDpi(b.dataset.dpi) }, { preview: false }); });
   document.querySelectorAll("#quality-seg [data-quality]").forEach((b) => { b.onclick = () => update({ quality: b.dataset.quality }, { preview: false }); });
@@ -1535,52 +1525,10 @@ function bindEditorKeys() {
 }
 
 // ------------------------------------------------------------------ sheet preview
-const SVG_NS = "http://www.w3.org/2000/svg";
-function svgEl(tag, attrs) {
-  const n = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, v);
-  return n;
-}
-
 /** Width ÷ height of the first slide that will print (16:9 before any file is open). */
 function deckAspect() {
   const first = (state.pages.find((p) => p.include) || state.pages[0])?.size;
   return first ? first[0] / first[1] : 16 / 9;
-}
-
-/**
- * A sheet as SVG nodes, drawn from the very placement and shapes the PDF writer uses (layout.js), so a card,
- * the live preview and the printed page always match. SVG is y-down: y becomes H - y.
- * mini: the small card version (no margin line, every third note line, strokes in screen pixels).
- */
-function sheetNodes(g, aspect, { mini = false } = {}) {
-  const [W, H] = g.sheet;
-  const px = (w) => ({ "stroke-width": w, "vector-effect": "non-scaling-stroke" });
-  const nodes = [svgEl("rect", { class: "sheet-paper", x: 0, y: 0, width: W, height: H, rx: mini ? 14 : 3, ...px(mini ? 1 : 1.5) })];
-  if (!mini) {
-    const m = marginPt(g.marginMm);
-    nodes.push(svgEl("rect", { class: "sheet-margin", x: m, y: m, width: W - 2 * m, height: H - 2 * m, "stroke-dasharray": "6 5", ...px(1) }));
-  }
-  for (const d of sheetDecor(g, { mini })) {
-    if (d.t === "rect") nodes.push(svgEl("rect", { class: "sheet-zone", x: d.x, y: H - d.y - d.h, width: d.w, height: d.h, rx: d.r || 0, ...px(mini ? 1 : 1.2) }));
-    else if (d.t === "line") nodes.push(svgEl("line", { class: d.fill ? "sheet-fill" : "sheet-decor", x1: d.x1, y1: H - d.y1, x2: d.x2, y2: H - d.y2, "stroke-dasharray": d.dash ? d.dash.join(" ") : null, "stroke-linecap": d.cap || null, ...px(d.cap ? (mini ? 1.6 : 2) : 1) }));
-    else if (d.t === "text" && !mini) { const t = svgEl("text", { class: "sheet-num", x: d.x, y: H - d.y, "font-size": 11, "font-family": "system-ui" }); t.textContent = d.text; nodes.push(t); }
-  }
-  for (let k = 0; k < g.per; k++) {
-    const pl = placeOnSheet(k, aspect * 100, 100, g);
-    nodes.push(svgEl("rect", { class: "sheet-slot", x: pl.x, y: H - pl.y - pl.height, width: pl.width, height: pl.height, rx: mini ? 6 : 1.5, ...px(1) }));
-    const size = Math.min(mini ? 120 : 28, pl.height * 0.45, pl.width * 0.45);
-    const t = svgEl("text", { class: "sheet-num", x: pl.x + pl.width / 2, y: H - pl.y - pl.height / 2 + size * 0.36, "text-anchor": "middle", "font-size": size, "font-family": "system-ui", "font-weight": mini ? 600 : null });
-    t.textContent = String(k + 1);
-    nodes.push(t);
-    if (!mini && g.slideNums) {
-      for (const d of slideNumberDecor(pl, g.slideNums.start + k, g.slideNums)) {
-        if (d.t === "rect") nodes.push(svgEl("rect", { class: "sheet-badge", x: d.x, y: H - d.y - d.h, width: d.w, height: d.h, rx: d.r, ...px(1) }));
-        else { const n = svgEl("text", { class: d.badge || g.slideNums.style === "pill" ? "sheet-badge-num" : "sheet-badge-num plain", x: d.x, y: H - d.y, "font-size": d.size, "font-family": "Helvetica, Arial, sans-serif" }); n.textContent = d.text; nodes.push(n); }
-      }
-    }
-  }
-  return nodes;
 }
 
 /** The preset cards for the current filter, drawn from PRINT_PRESETS at the deck's own slide shape. */
@@ -1594,7 +1542,7 @@ function renderPresetCarousel(aspect) {
   const track = $("#preset-track");
   const chosen = s.presetId;
   // rebuild only when what the cards draw changes; a new choice just moves the checked state
-  const key = [s.presetFilter, aspect.toFixed(4), s.paper, s.margin, s.notesFillStyle, s.showNotesHeader].join("|");
+  const key = [s.presetFilter, aspect.toFixed(4), s.paper, s.margin, s.gap, s.notesFillStyle, s.showNotesHeader].join("|");
   if (key !== carouselKey) {
     carouselKey = key;
     track.replaceChildren(...list.map((p) => presetCard(p, aspect)));
@@ -2057,7 +2005,7 @@ function exportName() {
 // The last PDF, kept so it can be saved again without building it again, until anything that changes it does.
 let lastExport = null; // { blob, name, sig }
 function exportSignature() {
-  const { costPerPage, currency, presetFilter, lastPresetId, ...s } = state.settings;
+  const { costPerPage, currency, presetFilter, lastPresetId, advanced, ...s } = state.settings;
   return JSON.stringify([s, state.pages.filter((p) => p.include).map((p) => p.key), state.pageEdits, state.zones, state.masks]);
 }
 function syncSaveAgain() {
