@@ -1,7 +1,7 @@
 // The Notes Enhancer's page processing. Pure: RGBA pixels in, RGBA pixels out, so it runs in a worker and in Node tests.
 // The dark-to-white conversion itself is the site's Smart Invert (filters.js); this adds what the enhancer needs around
 // it: preserved regions from the detector, stroke weight, speckle removal and logo boxes.
-import { processPage } from "../filters.js?v=9545a89765";
+import { processPage } from "../filters.js?v=967dddf384";
 
 /** Filters of each mode: every one starts by turning a dark background white. */
 export const MODES = {

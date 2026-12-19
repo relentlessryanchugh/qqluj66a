@@ -1,12 +1,12 @@
 // The Notes Enhancer: Upload, Re-order, Preview, Enhance, Download. This file is the shell around the steps.
-import { $, $$, closeSource, el } from "./kit.js?v=9545a89765";
-import { initEnhance } from "../enhance/enhance.js?v=9545a89765";
-import { initFiles } from "../enhance/files.js?v=9545a89765";
-import { initFinish } from "../enhance/finish.js?v=9545a89765";
-import { initPreview } from "../enhance/preview.js?v=9545a89765";
-import { stopDetecting } from "../enhance/detector.js?v=9545a89765";
-import { reset, set, state, subscribe } from "../enhance/store.js?v=9545a89765";
-import { confirmDialog, ICON } from "../enhance/ui.js?v=9545a89765";
+import { $, $$, closeSource, el } from "./kit.js?v=967dddf384";
+import { initEnhance } from "../enhance/enhance.js?v=967dddf384";
+import { initFiles } from "../enhance/files.js?v=967dddf384";
+import { initFinish } from "../enhance/finish.js?v=967dddf384";
+import { initPreview } from "../enhance/preview.js?v=967dddf384";
+import { stopDetecting } from "../enhance/detector.js?v=967dddf384";
+import { reset, set, state, subscribe } from "../enhance/store.js?v=967dddf384";
+import { confirmDialog, ICON } from "../enhance/ui.js?v=967dddf384";
 
 const STEPS = [["Upload", "Upload"], ["Re-order", "Re-order & Merge"], ["Preview", "Preview & Edit Pages"], ["Enhance", "Enhance Document"], ["Download", "Download Enhanced PDF"]];
 const panels = $$("[data-step]");

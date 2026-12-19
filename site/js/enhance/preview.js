@@ -1,9 +1,9 @@
 // Step 3: the page grid. Choose, reorder, add blank slides, and see and change what is preserved.
-import { renderPage } from "../engine.js?v=9545a89765";
-import { $, el, formatBytes, moveItem, sortable } from "../tools/kit.js?v=9545a89765";
-import { detectAll } from "./detector.js?v=9545a89765";
-import { blankPage, documentName, isPreserved, preservedReason, selectedPages, set, state, totalSize } from "./store.js?v=9545a89765";
-import { iconButton, ICON, LazyThumbs, plural } from "./ui.js?v=9545a89765";
+import { renderPage } from "../engine.js?v=967dddf384";
+import { $, el, formatBytes, moveItem, sortable } from "../tools/kit.js?v=967dddf384";
+import { detectAll } from "./detector.js?v=967dddf384";
+import { blankPage, documentName, isPreserved, preservedReason, selectedPages, set, state, totalSize } from "./store.js?v=967dddf384";
+import { iconButton, ICON, LazyThumbs, plural } from "./ui.js?v=967dddf384";
 
 export function initPreview({ go }) {
   const grid = $("#slides"), thumbs = new LazyThumbs(340), cards = new Map();

@@ -1,5 +1,5 @@
 // Lightweight DOM helpers shared by every tool page (no PDF code).
-import { registerServiceWorker } from "../pwa.js?v=9545a89765";
+import { registerServiceWorker } from "../pwa.js?v=967dddf384";
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 

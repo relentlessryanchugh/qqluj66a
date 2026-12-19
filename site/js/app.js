@@ -1,16 +1,17 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=9545a89765";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=9545a89765";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=9545a89765";
-import { keptFor } from "./preserve.js?v=9545a89765";
-import { keepControls } from "./preserve-ui.js?v=9545a89765";
-import { BUILT_IN_SETUPS, MAX_SETUPS, SETUP_KEY, cleanSetupName, pickSetup, sameName, sameValue } from "./setups.js?v=9545a89765";
-import { migrateLayout, migratePreset } from "./old-settings.js?v=9545a89765";
-import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=9545a89765";
-import { PAPER_STYLES, SEPARATORS } from "./sheet-styles.js?v=9545a89765";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=9545a89765";
-import { track } from "./analytics.js?v=9545a89765";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=9545a89765";
-import { DEFAULT_PRESET, GAP_MM, MARGIN_MM, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi } from "./layout.js?v=9545a89765";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=967dddf384";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=967dddf384";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=967dddf384";
+import { keptFor } from "./preserve.js?v=967dddf384";
+import { keepControls } from "./preserve-ui.js?v=967dddf384";
+import { BUILT_IN_SETUPS, MAX_SETUPS, SETUP_KEY, cleanSetupName, pickSetup, sameName, sameValue } from "./setups.js?v=967dddf384";
+import { migrateLayout, migratePreset } from "./old-settings.js?v=967dddf384";
+import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=967dddf384";
+import { sheetView } from "./sheet-view.js?v=967dddf384";
+import { PAPER_STYLES, SEPARATORS } from "./sheet-styles.js?v=967dddf384";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=967dddf384";
+import { track } from "./analytics.js?v=967dddf384";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=967dddf384";
+import { DEFAULT_PRESET, GAP_MM, MARGIN_MM, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, chosenPreset, isMobileDevice, notePageDecor, paperSavings, placeOnSheet, presetById, presetFor, presetsFor, resolveLayout, DPI_CHOICES, QUALITIES, effectiveDpi, inkWindowFor, snapDpi } from "./layout.js?v=967dddf384";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 const $ = (sel) => document.querySelector(sel);
@@ -343,6 +344,7 @@ function movePage(fromKey, targetKey, after = false) {
   state.current = state.pages.findIndex((p) => p.key === currentKey);
   renderThumbs();
   updatePageLabel();
+  drawSheetPreview();
 }
 
 function applyRange(text) {
@@ -537,6 +539,7 @@ async function updatePreview() {
   const ctl = previewAbort = new AbortController();
   const page = state.pages[state.current];
   if (!page) return;
+  if (sheetUi.on) { sheetUi.draw(); keepUi.deck(); return; }
   $("#preview-busy").hidden = false;
   try {
     const wrap = $("#canvas-wrap");
@@ -564,6 +567,26 @@ async function updatePreview() {
   }
 }
 
+/** A page as it prints, for the sheet view: what updatePreview does, without keeping anything. */
+async function printedPage(page, width, signal) {
+  const { ctx, canvas, imageBoxes } = await renderPage(page.source, page.index, { width, images: true });
+  const base = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  canvas.width = canvas.height = 0;
+  const found = await keptOn(page);
+  signal.throwIfAborted();
+  const msg = filterMessage(page, state.settings.filters, base.width, found, imageBoxes);
+  if (!needsWork(msg)) return base;
+  const img = await pool.run(base, msg, { signal, transfer: true });
+  if (img.maskShifts && storeShifts(page.key, msg.masks, img.maskShifts)) drawThumbMasks(page);
+  return img;
+}
+/** Changes whenever a page would print differently. */
+function printedLook(page) {
+  const { filters, invert, preserve, weight, tune } = state.settings;
+  const masks = masksFor(page).map(({ tpl, ...m }) => ({ ...m, tpl: !!tpl }));
+  return JSON.stringify([withInvert(filters), invert, preserve, weight, tune, state.pageEdits[page.key], zonesOn(state.zones, page.key), masks]);
+}
+
 function paintPreview(img) {
   const canvas = $("#preview");
   const resized = canvas.width !== img.width || canvas.height !== img.height;
@@ -572,13 +595,19 @@ function paintPreview(img) {
   if (resized) fitPreview();
 }
 
-/** Scale the preview canvas (CSS size) to fit the stage without cropping, times the zoom. */
+const stageCanvas = () => $(sheetUi.on ? "#sheet-canvas" : "#preview");
+/** The room the stage has for a page or sheet. On a phone a sheet takes the full width, however tall that makes it. */
+function stageRoom() {
+  const wrap = $("#canvas-wrap"), pad = 2 * parseFloat(getComputedStyle(wrap).paddingLeft), h = wrap.clientHeight - pad;
+  const tall = sheetUi.on && !sheetUi.full && matchMedia("(max-width: 860px)").matches;
+  return { w: wrap.clientWidth - pad, h: h > 120 && !tall ? h : Infinity };
+}
+/** Scale the canvas on the stage (CSS size) to fit without cropping, times the zoom. */
 function fitPreview() {
-  const canvas = $("#preview");
-  const wrap = $("#canvas-wrap");
+  const canvas = stageCanvas();
   if (!canvas.width) return;
-  const availW = wrap.clientWidth - 40, availH = wrap.clientHeight - 40;
-  const k = Math.min(availW / canvas.width, availH > 120 ? availH / canvas.height : Infinity) * state.zoom;
+  const { w, h } = stageRoom();
+  const k = Math.min(w / canvas.width, h / canvas.height) * state.zoom;
   canvas.style.width = `${Math.floor(canvas.width * k)}px`;
   canvas.style.height = `${Math.floor(canvas.height * k)}px`;
   positionLogoBox();
@@ -601,6 +630,7 @@ function selectPage(i) {
 }
 
 function updatePageLabel() {
+  if (sheetUi.on) return sheetUi.label();
   const p = state.pages[state.current];
   $("#page-label").textContent = p ? `${p.blank ? "Note page" : "Page"} ${state.current + 1} of ${state.pages.length}` : "";
 }
@@ -727,8 +757,8 @@ function bindControls() {
   for (const k of TUNE_KEYS) $(`#tune-${k}`).oninput = (e) => update({ tune: { ...state.settings.tune, [k]: Math.round(Number(e.target.value)) || 0 } });
   $("#tune-reset").onclick = () => { update({ tune: { ...TUNE_DEFAULT } }); $("#tune-brightness").focus(); };
 
-  $("#prev-page").onclick = () => selectPage(state.current - 1);
-  $("#next-page").onclick = () => selectPage(state.current + 1);
+  $("#prev-page").onclick = () => turnPage(-1);
+  $("#next-page").onclick = () => turnPage(1);
   $("#select-all").onclick = () => { state.pages.forEach((p) => { p.include = true; }); renderThumbs(); drawSheetPreview(); };
   $("#select-none").onclick = () => { state.pages.forEach((p) => { p.include = false; }); renderThumbs(); drawSheetPreview(); };
   $("#range-input").onchange = (e) => applyRange(e.target.value);
@@ -748,9 +778,9 @@ function bindControls() {
   $("#cancel-btn").onclick = () => exportAbort?.abort();
 
   window.addEventListener("keydown", (e) => {
-    if ($("#workspace").hidden || e.target.closest("input, select, textarea")) return;
-    if (e.key === "ArrowRight") selectPage(state.current + 1);
-    if (e.key === "ArrowLeft") selectPage(state.current - 1);
+    if (e.defaultPrevented || $("#workspace").hidden || e.target.closest("input, select, textarea")) return; // the layout cards use arrows too
+    if (e.key === "ArrowRight") turnPage(1);
+    if (e.key === "ArrowLeft") turnPage(-1);
   });
   let resizeTimer = 0;
   window.addEventListener("resize", () => { fitPreview(); clearTimeout(resizeTimer); resizeTimer = setTimeout(schedulePreview, 200); });
@@ -958,6 +988,19 @@ const keepUi = keepControls({
   active: () => state.settings.preserve && withInvert(state.settings.filters).length > 0,
   original: (p) => printsAsIs(p), choice: (p) => keepChoice(p), choose: (keep) => { checkpoint(); setPageEdit({ keep }); }, reset: resetKept,
   hidden: () => state.compare || state.logoMode, box: boxStyle, fit: fitPreview, label: labelThumb,
+});
+
+const turnPage = (d) => (sheetUi.on ? sheetUi.turn(d) : selectPage(state.current + d));
+const sheetUi = sheetView({
+  pages: () => state.pages, current: () => state.current, settings: () => state.settings, select: selectPage,
+  look: printedLook, print: printedPage, room: stageRoom, zoom: () => state.zoom, fit: fitPreview,
+  changed() { // slide tools close, and either view starts at its full size
+    if (editor.open) openEditor(false);
+    if (state.logoMode) setLogoMode(false);
+    setCompare(false);
+    setZoom(1);
+    updatePageLabel();
+  },
 });
 
 /** Click to protect: find the picture or diagram under (fx, fy) on the page as rendered for the preview. */
@@ -1387,7 +1430,7 @@ async function runTracking() {
       if (!shiftCache.has(ck)) shiftCache.set(ck, g ? findShift(g, t.W, t.H, t) : { dx: 0, dy: 0, score: 0, found: false, na: true });
     }
     drawThumbMasks(page);
-    if (page === curPage()) { positionLogoBox(); schedulePreview(); }
+    if (page === curPage() || sheetUi.on) { positionLogoBox(); schedulePreview(); }
     if (k % 4 === 0) syncLogoBar();
     await new Promise((r) => setTimeout(r, 0)); // keep the page responsive between renders
   }
@@ -1453,7 +1496,7 @@ function bindEditor() {
 // ------------------------------------------------------------------ compare and zoom
 const shownCache = { key: null, width: 0, img: null }; // the last filtered preview, so Compare can switch back at once
 function setCompare(on) {
-  if (state.compare === on) return;
+  if (state.compare === on || (on && sheetUi.on)) return;
   state.compare = on;
   $("#compare-btn").setAttribute("aria-pressed", String(on));
   $("#compare-tag").hidden = !on;
@@ -1477,7 +1520,7 @@ const ZOOMS = [1, 1.5, 2, 3, 4];
 /** Zoom the preview (1 = fit the stage), keeping the point at the centre of the view where it is. */
 function setZoom(z) {
   z = Math.min(4, Math.max(1, z));
-  const wrap = $("#canvas-wrap"), canvas = $("#preview");
+  const wrap = $("#canvas-wrap"), canvas = stageCanvas();
   const fx = canvas.offsetWidth ? (wrap.scrollLeft + wrap.clientWidth / 2 - canvas.offsetLeft) / canvas.offsetWidth : 0.5;
   const fy = canvas.offsetHeight ? (wrap.scrollTop + wrap.clientHeight / 2 - canvas.offsetTop) / canvas.offsetHeight : 0.5;
   state.zoom = z;
@@ -1630,6 +1673,7 @@ function drawSheetPreview() {
   updateSavings(slides, g.per, notes);
   syncLayoutMode();
   redrawNotePages();
+  if (sheetUi.on) schedulePreview();
 }
 
 /** "64 slides → 8 A4 sheets • 88% paper saved • ~₹112 saved (at ₹2/page)", live as pages and layouts change. */

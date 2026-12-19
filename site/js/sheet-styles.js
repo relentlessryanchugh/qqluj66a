@@ -1,6 +1,6 @@
 // What a sheet looks like around its slides: the paper pattern behind them and the lines between them. Plain shapes
 // in PDF points (origin bottom-left, see layout.js), drawn by the PDF writer and by the sheet previews. Pure.
-import { MM, boxToSheet, sheetDecor } from "./layout.js?v=9545a89765";
+import { MM, boxToSheet, marginPt, sheetDecor } from "./layout.js?v=967dddf384";
 
 export const PAPER_STYLES = [
   { id: "blank", label: "Blank" },
@@ -43,4 +43,14 @@ export function sheetOver(g) {
     const a = boxToSheet({ x: x1, y: y1, w: 0, h: 0 }, g), z = boxToSheet({ x: x2, y: y2, w: 0, h: 0 }, g);
     return { t: "line", x1: a.x, y1: a.y, x2: z.x, y2: z.y, ...(solid ? { w: 0.8, g: 0.35, solid: true } : { w: 0.4, g: 0.76, dash: [3, 3] }) };
   });
+}
+
+/** "n / total", or just "n", centred in the bottom margin, sized to fit it, so it never touches a slide. n: 0-based. */
+export function sheetNumberDecor(g, s, n, total) {
+  const m = marginPt(g.marginMm), size = Math.min(8, m * 0.75), text = s.pageNumberStyle === "plain" ? String(n + 1) : `${n + 1} / ${total}`;
+  const w = [...text].reduce((sum, c) => sum + (/\d/.test(c) ? 0.556 : 0.278), 0) * size; // Helvetica: digits, space and slash
+  const x = (g.sheet[0] - w) / 2, y = (m - 0.718 * size) / 2;
+  const out = [{ t: "text", x, y, size, text, g: 0.46 }];
+  if (g.paperStyle !== "blank") out.unshift({ t: "rect", x: x - 3, y: y - 1.5, w: w + 6, h: size + 1, g: 1, bg: 1 }); // clear of the paper's lines
+  return out;
 }

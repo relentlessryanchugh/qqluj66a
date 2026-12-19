@@ -36,6 +36,24 @@
 .sheet-line, .sheet-slot.framed { stroke: color-mix(in srgb, var(--ink) 75%, var(--card)); }
 #gap-auto { margin-bottom: 8px; }
 
+/* sheet view: the printed sheet on the stage, and full screen */
+.view-seg { margin: 0; }
+.stage-actions { justify-content: flex-end; margin-left: auto; }
+#sheet-canvas { display: none; flex: none; margin: auto; background: #fff; border-radius: 2px; box-shadow: var(--shadow); }
+#sheet-canvas.over { cursor: pointer; }
+.canvas-wrap.panning #sheet-canvas { cursor: grabbing; }
+.sheet-note, #full-btn { display: none; }
+.sheet-note { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--card); font-size: 13px; color: var(--ink-2); }
+.sheet-on #sheet-canvas:not([hidden]), .sheet-on .sheet-note { display: block; }
+.sheet-on #full-btn { display: inline-flex; }
+.sheet-on #preview, .sheet-on .keep-layer, .sheet-on .zone-layer, .sheet-on .keep-bar, .sheet-on .stage-actions .btn:not(#full-btn) { display: none; }
+.stage:fullscreen { background: var(--bg); }
+.stage.fill { position: fixed; inset: 0; z-index: 100; background: var(--bg); padding-bottom: env(safe-area-inset-bottom); }
+.stage-fill { overflow: hidden; }
+
+@media (max-width: 860px) {
+  .sheet-on:not(.fill, :fullscreen) .canvas-wrap { min-height: 0; padding: 8px; }
+}
 @media (max-width: 620px) {
   .keep-bar { flex-direction: column; align-items: flex-start; padding: 4px 12px 10px; }
   .keep-bar p { flex: none; width: 100%; white-space: normal; }

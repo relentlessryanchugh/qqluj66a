@@ -1,12 +1,12 @@
 // Step 4: every setting of the output, with a live A4 preview that uses the same processing and shapes as the PDF.
-import { renderPage } from "../engine.js?v=9545a89765";
-import { $, $$, el } from "../tools/kit.js?v=9545a89765";
-import { ensure, pool } from "./detector.js?v=9545a89765";
-import { composeSheet, pageMessage, paintShapes, sheetCount } from "./draw.js?v=9545a89765";
-import { WEIGHTS } from "./image.js?v=9545a89765";
-import { DEFAULTS, LAYOUTS, PAPERS, SEPARATORS, defaultLayout, layoutById, layoutSize, paperById, paperShapes, slideBoxes } from "./sheets.js?v=9545a89765";
-import { restoreDefaults, selectedPages, set, setSettings, state } from "./store.js?v=9545a89765";
-import { iconButton } from "./ui.js?v=9545a89765";
+import { renderPage } from "../engine.js?v=967dddf384";
+import { $, $$, el } from "../tools/kit.js?v=967dddf384";
+import { ensure, pool } from "./detector.js?v=967dddf384";
+import { composeSheet, pageMessage, paintShapes, sheetCount } from "./draw.js?v=967dddf384";
+import { WEIGHTS } from "./image.js?v=967dddf384";
+import { DEFAULTS, LAYOUTS, PAPERS, SEPARATORS, defaultLayout, layoutById, layoutSize, paperById, paperShapes, slideBoxes } from "./sheets.js?v=967dddf384";
+import { restoreDefaults, selectedPages, set, setSettings, state } from "./store.js?v=967dddf384";
+import { iconButton } from "./ui.js?v=967dddf384";
 
 const PREVIEW_SLIDE = 1100; // most pixels across one slide in the preview
 const DEBOUNCE = 160;

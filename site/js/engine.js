@@ -1,11 +1,11 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream, BlendMode, LineCapStyle, StandardFonts, appendBezierCurve, clip, closePath, concatTransformationMatrix, degrees, drawObject, endPath, fill, lineTo, moveTo, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=9545a89765";
-import { shiftMask, zoneRegions } from "./zones.js?v=9545a89765";
-import { placeMasks } from "./track.js?v=9545a89765";
-import { sheetOver, sheetUnder } from "./sheet-styles.js?v=9545a89765";
-import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, marginPt, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=9545a89765";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=967dddf384";
+import { shiftMask, zoneRegions } from "./zones.js?v=967dddf384";
+import { placeMasks } from "./track.js?v=967dddf384";
+import { sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=967dddf384";
+import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=967dddf384";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -305,7 +305,7 @@ const abortError = (what = "Cancelled") => new DOMException(what, "AbortError");
 
 export class FilterPool {
   /** url: the worker script. It answers each job with { encoded }, { buffer } or, for any other output, { result }. */
-  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=9545a89765", import.meta.url)) {
+  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=967dddf384", import.meta.url)) {
     this.size = size;
     this.url = url;
     this.workers = new Set();
@@ -439,7 +439,7 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
 
   const out = await PDFDocument.create();
   const geom = resolveLayout(settings);
-  geom.font = (geom.header && geom.preset.hasHeader) || geom.slideNums ? await out.embedFont(StandardFonts.Helvetica) : null;
+  geom.font = (geom.header && geom.preset.hasHeader) || geom.slideNums || settings.pageNumbers ? await out.embedFont(StandardFonts.Helvetica) : null;
   const sheets = Math.ceil(pages.length / geom.per);
 
   if (pipeline === "vector") await placeVector(out, pages, libs, settings, geom, { onProgress, signal });
@@ -447,7 +447,7 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
 
   const over = sheetOver(geom); // last, so a slide that touches the next one does not cover the line between them
   if (over.length) for (const p of out.getPages()) drawShapes(p, over, geom);
-  if (settings.pageNumbers) await numberSheets(out, settings);
+  if (settings.pageNumbers) out.getPages().forEach((p, n, all) => drawShapes(p, sheetNumberDecor(geom, settings, n, all.length), geom));
   onProgress({ done: pages.length, total: pages.length, stage: "Saving PDF" });
   const bytes = await out.save({ useObjectStreams: false });
   return { bytes, pipeline, sheets };
@@ -751,24 +751,9 @@ function drawShapes(page, shapes, geom) {
       // rounded corners: an SVG path whose origin is the top-left corner (pdf-lib flips its y axis)
       page.drawSvgPath(roundedRectPath(d.w, d.h, d.r), { x: d.x, y: d.y + d.h, borderColor: color, borderWidth: d.lw, color: d.bg != null ? rgb(d.bg, d.bg, d.bg) : undefined });
     } else if (d.t === "rect") {
-      page.drawRectangle({ x: d.x, y: d.y, width: d.w, height: d.h, borderColor: color, borderWidth: d.lw, color: d.bg != null ? rgb(d.bg, d.bg, d.bg) : undefined });
+      page.drawRectangle({ x: d.x, y: d.y, width: d.w, height: d.h, ...(d.lw ? { borderColor: color, borderWidth: d.lw } : {}), color: d.bg != null ? rgb(d.bg, d.bg, d.bg) : undefined });
     } else if (d.t === "text" && geom.font) {
       page.drawText(d.text, { x: d.x, y: d.y, size: d.size, font: geom.font, color });
     }
   }
-}
-
-/** "n / total", or just "n", centred in the bottom margin, sized to fit it, so it never touches a slide. */
-async function numberSheets(doc, settings) {
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const m = marginPt(settings.margin);
-  const size = Math.min(8, m * 0.75);
-  const y = (m - font.heightAtSize(size, { descender: false })) / 2;
-  const pages = doc.getPages();
-  pages.forEach((p, i) => {
-    const text = settings.pageNumberStyle === "plain" ? String(i + 1) : `${i + 1} / ${pages.length}`;
-    const w = font.widthOfTextAtSize(text, size), x = (p.getWidth() - w) / 2;
-    if (settings.paperStyle && settings.paperStyle !== "blank") p.drawRectangle({ x: x - 3, y: y - 1.5, width: w + 6, height: size + 1, color: rgb(1, 1, 1) }); // clear of the paper's lines
-    p.drawText(text, { x, y, size, font, color: rgb(0.45, 0.45, 0.5) });
-  });
 }
