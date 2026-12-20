@@ -143,3 +143,15 @@ test("logo boxes are white over a kept picture; without a detector result the ol
   run(q, "color", { regions: null });
   assert.ok(share(q, (r, g, b) => r > 150 && g < 90 && b < 90, { x: 320, y: 120, w: 260, h: 160 }) > 0.05, "red type on the white card is still red");
 });
+
+test("a big round letter in a tinted box prints solid black, not as a small grey picture", () => {
+  const p = page(600, 600, [255, 184, 200]), paper = [184, 208, 255], ink = [34, 34, 34], regions = [region(p, 0, 300, 600, 300, "question-box")];
+  p.rect(0, 300, 600, 300, paper);
+  for (let y = 420; y < 480; y++) for (let x = 270; x < 330; x++) { // an O with the soft edge every drawn letter has
+    const a = Math.max(0, Math.min(1, 5.5 - Math.abs(Math.hypot(x - 300, y - 450) - 14)));
+    p.set(x, y, ink.map((v, c) => Math.round(v * a + paper[c] * (1 - a))));
+  }
+  run(p, "bw", { regions });
+  assert.equal(share(p, middle), 0, "no grey");
+  assert.ok(p.get(314, 450)[0] < 20 && p.get(300, 450)[0] === 255, "black letter, white middle");
+});

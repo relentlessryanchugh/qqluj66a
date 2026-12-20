@@ -1,9 +1,9 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { placeMasks } from "./track.js?v=2b2ac5c1a8";
-import { maskRegion, shiftMask } from "./zones.js?v=2b2ac5c1a8";
-import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=2b2ac5c1a8";
+import { placeMasks } from "./track.js?v=2da36b5454";
+import { maskRegion, shiftMask } from "./zones.js?v=2da36b5454";
+import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=2da36b5454";
 
 export const INK_WINDOW = Object.fromEntries(Object.entries(WEIGHTS).map(([id, w]) => [id, w.window]));
 
@@ -1463,7 +1463,8 @@ function drawRegion(px, w, h, reg, orig) {
 /**
  * Invert zone. A zone drawn loosely around a pasted dark snippet would also flip the white paper around
  * it to black, so when the zone holds a solid dark block (the rows and columns that are mostly dark,
- * at least half dark inside), only that block is flipped. A zone with no such block is flipped whole.
+ * at least half dark inside) with paper around it, only that block is flipped. Any other zone is flipped whole: on a
+ * dark slide the paper around the block is dark too, and is not a snippet's edge.
  */
 function invertRegion(px, w, h, reg, orig) {
   const src = orig || px;
@@ -1487,6 +1488,14 @@ function invertRegion(px, w, h, reg, orig) {
     let dark = 0, all = 0;
     for (let y = ry[0]; y <= ry[1]; y++) for (let x = rx[0]; x <= rx[1]; x++) { all++; if (isDark((y * w + x) * 4)) dark++; }
     if (dark / all > 0.5 && all > 64) block = { x0: rx[0], x1: rx[1], y0: ry[0], y1: ry[1] };
+  }
+  if (block) {
+    let dark = 0, all = 0;
+    eachRegionPixel(w, h, reg, (i) => {
+      const p = i >> 2, x = p % w, y = (p - x) / w;
+      if (x < block.x0 || x > block.x1 || y < block.y0 || y > block.y1) { all++; if (isDark(i)) dark++; }
+    });
+    if (dark > all / 2) block = null;
   }
   const R = 2; // the block's soft (anti-aliased) edge, between dark and paper: paper white, not a grey outline
   eachRegionPixel(w, h, reg, (i) => {

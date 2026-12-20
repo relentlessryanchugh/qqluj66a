@@ -1,19 +1,19 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=2b2ac5c1a8";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=2b2ac5c1a8";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=2b2ac5c1a8";
-import { keptFor } from "./preserve.js?v=2b2ac5c1a8";
-import { keepControls } from "./preserve-ui.js?v=2b2ac5c1a8";
-import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=2b2ac5c1a8";
-import { setupControls } from "./setups.js?v=2b2ac5c1a8";
-import { addedText, blankPages } from "./blank-pages.js?v=2b2ac5c1a8";
-import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=2b2ac5c1a8";
-import { inkControls } from "./ink-ui.js?v=2b2ac5c1a8";
-import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=2b2ac5c1a8";
-import { sheetView } from "./sheet-view.js?v=2b2ac5c1a8";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=2b2ac5c1a8";
-import { track } from "./analytics.js?v=2b2ac5c1a8";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=2b2ac5c1a8";
-import { PRESETS, PRINT_PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi } from "./layout.js?v=2b2ac5c1a8";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=2da36b5454";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=2da36b5454";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=2da36b5454";
+import { keptFor } from "./preserve.js?v=2da36b5454";
+import { keepControls } from "./preserve-ui.js?v=2da36b5454";
+import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=2da36b5454";
+import { setupControls } from "./setups.js?v=2da36b5454";
+import { addedText, blankPages } from "./blank-pages.js?v=2da36b5454";
+import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=2da36b5454";
+import { inkControls } from "./ink-ui.js?v=2da36b5454";
+import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=2da36b5454";
+import { sheetView } from "./sheet-view.js?v=2da36b5454";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=2da36b5454";
+import { track } from "./analytics.js?v=2da36b5454";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=2da36b5454";
+import { PRESETS, PRINT_PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi } from "./layout.js?v=2da36b5454";
 
 const $ = (sel) => document.querySelector(sel);
 const INVERT_HINTS = {

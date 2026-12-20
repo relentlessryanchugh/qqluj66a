@@ -321,9 +321,10 @@ function splitCard(orig, keep, soft, tone, w, h, b, light) {
     // 3. one flat colour (a highlighter, a table stripe, a heading) is print; shading makes a picture. Measured away from
     //    the letters on it: not near-black, and the neighbours two pixels on have (nearly) the same colour
     const pale = list.filter((j) => { const i = at[j] * 4; return luma(orig[i], orig[i + 1], orig[i + 2]) >= 70; });
-    if (pale.length < list.length * 0.1) continue; // a solid black shape
-    const calm = pale.filter((j) => [j - 2, j + 2, j - 2 * W, j + 2 * W].every((q) => {
-      if (q < 0 || q >= n || !body[q]) return false;
+    // a solid black shape, or a big letter: what is lighter is only its soft edge, which in a round letter is a lot
+    const inner = pale.filter((j) => [j - 2, j + 2, j - 2 * W, j + 2 * W].every((q) => q >= 0 && q < n && body[q]));
+    if (inner.length < list.length * 0.1) continue;
+    const calm = inner.filter((j) => [j - 2, j + 2, j - 2 * W, j + 2 * W].every((q) => {
       const i = at[j] * 4, k = at[q] * 4;
       return Math.max(Math.abs(orig[i] - orig[k]), Math.abs(orig[i + 1] - orig[k + 1]), Math.abs(orig[i + 2] - orig[k + 2])) <= 12;
     }));

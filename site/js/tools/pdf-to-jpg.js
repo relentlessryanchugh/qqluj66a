@@ -1,5 +1,5 @@
 // PDF to JPG/PNG/WebP: pick pages, format, DPI and quality; one image or a ZIP.
-import { $, $$, el, Thumbs, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, nextToolsHtml, openPdfs, renderPage, segs, setupIntake, showError, showWorkspace } from "./kit.js?v=2b2ac5c1a8";
+import { $, $$, el, Thumbs, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, nextToolsHtml, openPdfs, renderPage, segs, setupIntake, showError, showWorkspace } from "./kit.js?v=2da36b5454";
 
 let src = null;
 let picked = new Set();
