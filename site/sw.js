@@ -2,7 +2,7 @@
 // It never sends anything anywhere: it only serves this site's own files from the Cache API, and keeps shared
 // files in a local cache until the page picks them up.
 /* build:start (written by scripts/build-sw.mjs; do not edit by hand) */
-const VERSION = "955e4b8450";
+const VERSION = "071b43d591";
 const CORE = [
   "/404.html",
   "/add-page-numbers/",
