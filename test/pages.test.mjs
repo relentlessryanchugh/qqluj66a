@@ -1,7 +1,7 @@
 // The order of files and pages, blank slides and note pages, and where the ink close-up looks.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { orderPages } from "../site/js/file-order.js";
+import { orderPages, sizeNote } from "../site/js/file-order.js";
 import { addedText, blankPages, blankShapes } from "../site/js/blank-pages.js";
 import { composeSheet } from "../site/js/sheet-view.js";
 import { sanitizeSettings } from "../site/js/settings.js";
@@ -44,6 +44,11 @@ test("what was added, in words", () => {
   const { make } = blankPages({ settings }), n = () => make([1, 1], false), b = () => make([1, 1], true);
   assert.equal(addedText([page(A, 0)]), "");
   assert.equal(addedText([n(), page(A, 0), b(), b()]), " + 1 note page + 2 blank slides");
+});
+
+test("a warning only above 200 MB in all", () => {
+  assert.equal(sizeNote(200 * 1048576), "");
+  assert.match(sizeNote(312.4 * 1048576), /^312 MB .*phone/);
 });
 
 test("drawings are stale once after a change", () => {

@@ -357,7 +357,6 @@ export function renderScale(pageCount, dpi = 200, mobile = false) {
 // ------------------------------------------------------------------ print resolution
 // The DPI choice is dots per inch on paper: a slide shrunk into an 8-up cell needs far fewer pixels than one
 // printed full page, so the render scale follows the size each slide is printed at.
-export const DPI_CHOICES = [150, 200, 300];
 export const QUALITIES = ["medium", "high"];
 export const JPEG_QUALITY = { medium: 0.82, high: 0.92 };
 const MOBILE_MAX_DPI = 200; // phones stop here to stay within memory

@@ -1,5 +1,5 @@
 // The order of files and pages: the file list with its drag handles and arrows, and the arrows on the selected page.
-import { el, moveItem, sortable } from "./tools/ui.js?v=a7ed2608d6";
+import { el, moveItem, sortable } from "./tools/ui.js?v=2b2ac5c1a8";
 
 export { moveItem };
 const $ = (sel) => document.querySelector(sel);
@@ -14,6 +14,10 @@ export function orderPages(pages, sources) {
   return pages.map((page, i) => ({ page, i, file: page.blank ? last : (last = at.get(page.source.id)) }))
     .sort((a, b) => a.file - b.file || a.i - b.i).map((x) => x.page);
 }
+
+const BIG = 200 * 1024 * 1024;
+/** There is no size limit, but a warning: files are held in memory, and phones have little of it. bytes: all open files. */
+export const sizeNote = (bytes) => bytes > BIG ? `${Math.round(bytes / 1048576)} MB of files is a lot to keep open. It can be slow, and a phone may run out of memory.` : "";
 
 /** app: { sources(), about(source): its tooltip, move(from, to), remove(id) }. Returns the function that draws the list. */
 export function fileList(app) {

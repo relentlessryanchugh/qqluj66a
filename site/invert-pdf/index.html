@@ -21,11 +21,11 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <script src="/js/theme.js?v=a7ed2608d6"></script>
-  <link rel="stylesheet" href="/css/app.css?v=a7ed2608d6">
-  <link rel="stylesheet" href="/css/tools.css?v=a7ed2608d6">
+  <script src="/js/theme.js?v=2b2ac5c1a8"></script>
+  <link rel="stylesheet" href="/css/app.css?v=2b2ac5c1a8">
+  <link rel="stylesheet" href="/css/tools.css?v=2b2ac5c1a8">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","@id":"https://hipedup.com/invert-pdf/#app","name":"Invert PDF by HipedUp","url":"https://hipedup.com/invert-pdf/","description":"Invert PDF colours for a dark-mode reading copy, or turn dark pages white for printing. Invert all pages or only dark or light ones. Text stays sharp.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (runs in a web browser)","browserRequirements":"Requires JavaScript and a modern web browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://hipedup.com/#organization"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"HipedUp","item":"https://hipedup.com/"},{"@type":"ListItem","position":2,"name":"Tools","item":"https://hipedup.com/tools/"},{"@type":"ListItem","position":3,"name":"Invert PDF","item":"https://hipedup.com/invert-pdf/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What's the difference between the modes?","acceptedAnswer":{"@type":"Answer","text":"Dark mode only inverts light pages, White background only inverts dark pages, and Invert all flips every page."}},{"@type":"Question","name":"Will colours look strange?","acceptedAnswer":{"@type":"Answer","text":"Inverting turns colours into their opposites, so red becomes cyan. For printing lecture slides with diagrams and highlights, the Print Dark Slides tool handles colour more carefully."}},{"@type":"Question","name":"Does the text stay selectable?","acceptedAnswer":{"@type":"Answer","text":"Yes. The inversion is drawn on top of the original page, so text stays selectable and searchable."}},{"@type":"Question","name":"Are my files uploaded?","acceptedAnswer":{"@type":"Answer","text":"No. Files are processed in your browser and never uploaded."}}]}]}</script>
-  <script type="module" src="/js/tools/invert-pdf.js?v=a7ed2608d6"></script>
+  <script type="module" src="/js/tools/invert-pdf.js?v=2b2ac5c1a8"></script>
 </head>
 <body data-tool="invert-pdf">
   <header class="topbar">
@@ -66,7 +66,7 @@
           <h2>Direction</h2>
           <div class="cards-choice"><label class="choice"><input type="radio" name="mode" value="dark" checked><b>Dark mode</b><small>White pages turn black, for reading at night. Dark pages stay as they are.</small></label><label class="choice"><input type="radio" name="mode" value="light"><b>White background</b><small>Dark pages turn white, to print without wasting ink.</small></label><label class="choice"><input type="radio" name="mode" value="all"><b>Invert every page</b><small>Flip the colours of all pages.</small></label></div>
           <label class="opt"><span>Only these pages <small>(optional)</small></span><input id="only" type="text" placeholder="e.g. 2-15" spellcheck="false"><small class="err" id="only-err" hidden></small></label>
-          <p class="muted small mt-4">Printing dark lecture slides? <a href="/">Print Dark Slides</a> keeps diagrams and highlighter colours and fits up to 8 slides per sheet.</p>
+          <p class="muted small mt-4">Printing dark lecture slides? <a href="/">Print Dark Slides</a> keeps diagrams and highlighter colours and fits up to 9 slides per sheet.</p>
           <div class="side-foot">
           <button class="btn btn-primary" id="run" type="button">Invert PDF</button>
           <div id="progress" class="progress" hidden><div class="bar"><span id="progress-bar"></span></div><div class="progress-row"><span id="progress-text"></span><button class="link" id="cancel" type="button">Cancel</button></div></div>
@@ -91,10 +91,10 @@
       </div>
       <h2 class="section-title">More free tools</h2>
       <div class="related"><ul class="tool-grid">
-      <li><a class="tool-card" href="/" data-cat="pdf" data-name="print dark slides dark lecture slides to white, ink-saving pages, up to 8 per sheet">
+      <li><a class="tool-card" href="/" data-cat="pdf" data-name="print dark slides dark lecture slides to white, ink-saving pages, up to 9 per sheet">
         <span class="badge">Flagship</span><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></span>
         <h3>Print Dark Slides</h3>
-        <p>Dark lecture slides to white, ink-saving pages, up to 8 per sheet</p>
+        <p>Dark lecture slides to white, ink-saving pages, up to 9 per sheet</p>
         <span class="go">Open tool →</span>
       </a></li>
       <li><a class="tool-card" href="/crop-pdf/" data-cat="pdf" data-name="crop pdf trim margins by hand or automatically">
@@ -120,7 +120,7 @@
   </main>
   <footer class="site-footer">
     <div class="inner">
-      <nav aria-label="All tools"><a href="/">Print Dark Slides</a><a href="/notes-enhancer/">Notes Enhancer</a><a href="/merge-pdf/">Merge PDF</a><a href="/split-pdf/">Split PDF</a><a href="/compress-pdf/">Compress PDF</a><a href="/pdf-to-jpg/">PDF to JPG</a><a href="/jpg-to-pdf/">JPG to PDF</a><a href="/add-page-numbers/">Add Page Numbers</a><a href="/organize-pdf/">Organize PDF</a><a href="/crop-pdf/">Crop PDF</a><a href="/invert-pdf/">Invert PDF</a></nav>
+      <nav aria-label="All tools"><a href="/">Print Dark Slides</a><a href="/merge-pdf/">Merge PDF</a><a href="/split-pdf/">Split PDF</a><a href="/compress-pdf/">Compress PDF</a><a href="/pdf-to-jpg/">PDF to JPG</a><a href="/jpg-to-pdf/">JPG to PDF</a><a href="/add-page-numbers/">Add Page Numbers</a><a href="/organize-pdf/">Organize PDF</a><a href="/crop-pdf/">Crop PDF</a><a href="/invert-pdf/">Invert PDF</a></nav>
       <span>Free, no sign-up. Files stay on your device.</span>
     </div>
   </footer>

@@ -1,19 +1,19 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=a7ed2608d6";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=a7ed2608d6";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=a7ed2608d6";
-import { keptFor } from "./preserve.js?v=a7ed2608d6";
-import { keepControls } from "./preserve-ui.js?v=a7ed2608d6";
-import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=a7ed2608d6";
-import { setupControls } from "./setups.js?v=a7ed2608d6";
-import { addedText, blankPages } from "./blank-pages.js?v=a7ed2608d6";
-import { fileList, moveItem, orderPages, pageArrows } from "./file-order.js?v=a7ed2608d6";
-import { inkControls } from "./ink-ui.js?v=a7ed2608d6";
-import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=a7ed2608d6";
-import { sheetView } from "./sheet-view.js?v=a7ed2608d6";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=a7ed2608d6";
-import { track } from "./analytics.js?v=a7ed2608d6";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=a7ed2608d6";
-import { PRESETS, PRINT_PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi } from "./layout.js?v=a7ed2608d6";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=2b2ac5c1a8";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=2b2ac5c1a8";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=2b2ac5c1a8";
+import { keptFor } from "./preserve.js?v=2b2ac5c1a8";
+import { keepControls } from "./preserve-ui.js?v=2b2ac5c1a8";
+import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=2b2ac5c1a8";
+import { setupControls } from "./setups.js?v=2b2ac5c1a8";
+import { addedText, blankPages } from "./blank-pages.js?v=2b2ac5c1a8";
+import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=2b2ac5c1a8";
+import { inkControls } from "./ink-ui.js?v=2b2ac5c1a8";
+import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=2b2ac5c1a8";
+import { sheetView } from "./sheet-view.js?v=2b2ac5c1a8";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=2b2ac5c1a8";
+import { track } from "./analytics.js?v=2b2ac5c1a8";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=2b2ac5c1a8";
+import { PRESETS, PRINT_PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi } from "./layout.js?v=2b2ac5c1a8";
 
 const $ = (sel) => document.querySelector(sel);
 const INVERT_HINTS = {
@@ -42,10 +42,10 @@ function update(patch, { preview = true, presets = false } = {}) {
 
 // ------------------------------------------------------------------ loading
 function showLoadError(text) {
-  const el = $("#load-error");
-  el.textContent = text;
-  el.hidden = !text;
+  for (const p of [$("#load-error"), $("#add-error")]) { p.textContent = text; p.hidden = !text; } // the start page's, and the one by Add files
 }
+const showSizeNote = (bytes) => document.querySelectorAll(".size-note").forEach((p) => { p.textContent = sizeNote(bytes); p.hidden = !p.textContent; });
+const openBytes = () => state.sources.reduce((sum, s) => sum + s.size, 0);
 
 const OPEN_FAILURES = { password: "password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened", "too-large": "too large to open (over 100 megapixels)" };
 
@@ -56,6 +56,7 @@ async function addFiles(fileList) {
   const files = [...fileList].filter((f) => isPdf(f) || isImage(f));
   if (!files.length) { showLoadError("Please choose PDF files, photos or screenshots (JPG, PNG, WebP)."); return; }
   showLoadError("");
+  showSizeNote(openBytes() + files.reduce((sum, f) => sum + f.size, 0)); // before opening them, which is the heavy part
   document.body.style.cursor = "progress";
   const failures = [];
   const pagesBefore = state.pages.length;
@@ -72,6 +73,7 @@ async function addFiles(fileList) {
     }
   }
   document.body.style.cursor = "";
+  showSizeNote(openBytes());
   if (failures.length) showLoadError(failures.join(" · "));
   // counts only: never names or contents
   track("upload", { files: files.length, pdfs: files.filter(isPdf).length, images: files.filter((f) => !isPdf(f)).length, pages: state.pages.length - pagesBefore, failed: failures.length });
@@ -100,6 +102,7 @@ function removeSource(id) {
   if (src.doc) src.doc.loadingTask.destroy().catch((err) => console.error(`Closing ${src.name} failed`, err));
   if (!state.pages.some((p) => !p.blank)) { location.reload(); return; } // only note pages left: start again
   state.current = Math.max(0, state.pages.findIndex((p) => p.key === keepCurrent));
+  showSizeNote(openBytes());
   renderFiles();
   renderThumbs();
   drawSheetPreview();

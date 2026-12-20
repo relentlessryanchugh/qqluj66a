@@ -1,12 +1,13 @@
 // Generates the tool pages, the /tools/ hub, the homepage tool grid, the sitemap and llms.txt
 // from site/js/tools/registry.js. Run: node scripts/build-tools.mjs
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SITE = path.join(ROOT, "site");
 const { TOOLS, ICONS, CATEGORIES, toolBySlug, toolHref } = await import(pathToFileURL(path.join(SITE, "js/tools/registry.js")).href);
+const { PRINT_PRESETS } = await import(pathToFileURL(path.join(SITE, "js/layout.js")).href);
 const ORIGIN = "https://hipedup.com";
 const TODAY = new Date().toISOString().slice(0, 10);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -249,109 +250,12 @@ const WORK = {
           <h2>Direction</h2>
           ${choice("mode", [["dark", "Dark mode", "White pages turn black, for reading at night. Dark pages stay as they are."], ["light", "White background", "Dark pages turn white, to print without wasting ink."], ["all", "Invert every page", "Flip the colours of all pages."]], "dark")}
           <label class="opt"><span>Only these pages <small>(optional)</small></span><input id="only" type="text" placeholder="e.g. 2-15" spellcheck="false"><small class="err" id="only-err" hidden></small></label>
-          <p class="muted small mt-4">Printing dark lecture slides? <a href="/">Print Dark Slides</a> keeps diagrams and highlighter colours and fits up to 8 slides per sheet.</p>
+          <p class="muted small mt-4">Printing dark lecture slides? <a href="/">Print Dark Slides</a> keeps diagrams and highlighter colours and fits up to 9 slides per sheet.</p>
           ${sideFoot("Invert PDF")}
         </aside>`,
 };
 
-// ------------------------------------------------------------------ the Notes Enhancer: five steps on one page
-const line = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
-const toggle = (id, title, text) => `<label class="ne-toggle"><span><b>${title}</b><small>${text}</small></span><input id="${id}" type="checkbox" role="switch"><i aria-hidden="true"></i></label>`;
-const enhancerApp = (t) => `<section class="ne" aria-label="Notes Enhancer">
-      <div class="ne-head">
-        <button class="icon-btn" id="back" type="button" aria-label="Back to all tools">${line("M19 12H5m0 0 6-6m-6 6 6 6")}</button>
-        <h1 id="step-title" tabindex="-1">${esc(t.h1)}</h1>
-      </div>
-      <ol class="ne-steps" id="stepper" aria-label="Steps"></ol>
-
-      <div data-step="1" class="ne-panel">
-        <p class="ne-lede">${esc(t.lede)}</p>
-        <div class="dropzone ne-drop" id="up-zone">
-          ${UP}
-          <strong>${esc(t.drop)}</strong>
-          <span>PDF files, up to 200 MB each. Nothing is uploaded.</span>
-          <button class="btn ne-cta" id="browse" type="button">Browse</button>
-          <input id="up-input" type="file" accept="${acceptAttr(t)}" multiple hidden>
-        </div>
-        <p id="up-status" class="ne-status" role="status" hidden></p>
-        <p id="up-error" class="error ne-center" role="alert" hidden></p>
-      </div>
-
-      <div data-step="2" class="ne-panel" hidden>
-        <div class="ne-row top"><div class="ne-grow"><h2>Re-order and Merge</h2><p class="muted" id="merge-sub"></p></div>
-          <button class="btn btn-ghost" id="add-more" type="button">Add More PDFs</button><button class="btn btn-ghost" id="clear-all" type="button">Clear All</button>
-          <input id="more-input" type="file" accept="${acceptAttr(t)}" multiple hidden></div>
-        <p class="ne-chips"><span id="chip-docs"></span><span id="chip-size"></span></p>
-        <ol id="file-list" class="ne-files"></ol>
-        <p id="merge-error" class="error" role="alert" hidden></p>
-        <div id="merge-progress" class="progress" role="status" hidden><div class="bar"><span id="merge-bar"></span></div><div class="progress-row"><span id="merge-text"></span></div></div>
-        <div class="ne-foot"><button class="btn btn-ghost" type="button" data-go="1">← Back to Upload</button><button class="btn ne-cta" id="merge-next" type="button">Continue</button></div>
-      </div>
-
-      <div data-step="3" class="ne-panel" hidden>
-        <div class="ne-doc"><span class="ne-pdf">${ICONS.jpgToPdf}</span><span class="ne-fname"><b id="doc-name"></b><small id="doc-meta"></small></span><button class="btn btn-ghost" id="add-blank" type="button">Add Blank Slide</button></div>
-        <div class="ne-bar"><b id="sel-count" aria-live="polite"></b><span class="ne-pill" id="kept-pill"></span><span class="muted small ne-grow">Drag slides or use arrows to reorder</span>
-          <button class="btn btn-ghost small" id="select-all" type="button">Select All</button><button class="btn btn-ghost small" id="select-none" type="button">Deselect All</button></div>
-        <ol id="slides" class="ne-slides"></ol>
-        <div class="ne-foot stick"><button class="btn btn-ghost" type="button" data-go="2">← Back</button><button class="btn ne-cta" id="preview-next" type="button">Continue</button></div>
-        <dialog id="viewer" class="ne-dialog ne-viewer" aria-labelledby="viewer-title">
-          <div class="ne-row"><h2 id="viewer-title" class="ne-grow"></h2><button class="icon-btn" id="viewer-prev" type="button" aria-label="Previous slide">‹</button><button class="icon-btn" id="viewer-next" type="button" aria-label="Next slide">›</button><button class="icon-btn" id="viewer-close" type="button" aria-label="Close preview">×</button></div>
-          <div class="ne-big"><canvas id="viewer-canvas" width="16" height="9"></canvas><div id="viewer-marks"></div></div>
-          <div class="ne-row"><p id="viewer-why" class="ne-grow muted small" aria-live="polite"></p><label class="checkline" id="viewer-keep"><input type="checkbox" id="viewer-keep-input"> Preserved</label></div>
-        </dialog>
-      </div>
-
-      <div data-step="4" class="ne-panel" hidden>
-        <div class="ne-row top"><p class="muted ne-grow">Every change shows on the preview.</p><button class="btn btn-ghost small" id="restore" type="button">Restore Default</button><button class="btn btn-ghost small" type="button" data-start-over>Start Over</button></div>
-        <div class="ne-enhance">
-          <section class="ne-live" id="live" aria-label="Live preview">
-            <div class="ne-row"><h2 class="ne-label ne-grow">Live preview</h2><button class="icon-btn" id="sheet-prev" type="button" aria-label="Previous sheet">‹</button><span id="sheet-label" aria-live="polite">Sheet 1 of 1</span><button class="icon-btn" id="sheet-next" type="button" aria-label="Next sheet">›</button><button class="btn btn-ghost small" id="full" type="button">Full Screen</button></div>
-            <div class="ne-stage"><div id="sheet-wrap" class="ne-sheet"><canvas id="sheet" role="img" aria-label="The current A4 sheet"></canvas><div id="mask-layer" hidden></div><span id="sheet-busy" class="ne-busy" role="status" hidden>Updating…</span></div></div>
-            <div class="ne-row ne-cap"><span id="sheet-cap" class="ne-grow"></span><span id="sheet-per"></span></div>
-          </section>
-          <div class="ne-settings">
-            <section>
-              <div class="ne-row"><h2 class="ne-label">Preset</h2><button class="ne-help" id="preset-help" type="button" aria-label="What the presets do" aria-expanded="false" aria-controls="preset-tip">?</button><span class="ne-grow"></span>
-                <details class="ne-adv"><summary>Advanced</summary><label class="opt"><span>Print quality</span><select id="dpi"><option value="150">150 DPI, smaller file</option><option value="200">200 DPI, recommended</option><option value="300">300 DPI, finest, slower</option></select></label></details></div>
-              <p id="preset-tip" class="ne-tip" hidden>All three turn dark slides into white paper with dark ink. Color keeps the colour of every pen, Grayscale turns them into tones of grey, and Black &amp; White prints crisp pure black that saves toner.</p>
-              <div class="ne-modes"><div id="modes" class="ne-cards" role="radiogroup" aria-label="Preset"></div>
-                <div class="ne-ba" aria-hidden="true"><figure><canvas id="ba-before" width="16" height="9"></canvas><figcaption>Before</figcaption></figure><figure><canvas id="ba-after" width="16" height="9"></canvas><figcaption>After</figcaption></figure></div></div>
-            </section>
-            <section>
-              <div class="ne-row"><h2 class="ne-label ne-grow" id="weight-title">Ink weight / stroke density</h2><output id="weight-label" for="weight"></output></div>
-              <input id="weight" type="range" min="0" max="2" step="1" aria-labelledby="weight-title">
-              <div class="ne-stops" aria-hidden="true"><span>Fine</span><span>Standard</span><span>Deep</span></div>
-            </section>
-            <section>${toggle("keep", "Preserve Diagrams &amp; Question Boxes", "Keep charts, formulas, and diagrams unchanged without dark inverted blocks")}</section>
-            <section>${toggle("mask-on", "Remove Institute Logo or Watermark", "Select one or more regions on the page to mask cleanly with white across all pages")}
-              <div id="mask-tools" class="ne-row" hidden><span id="mask-count" class="muted small ne-grow" aria-live="polite"></span><button class="btn btn-ghost small" id="mask-add" type="button">Add area</button><button class="btn btn-ghost small" id="mask-clear" type="button">Clear</button></div></section>
-            <section><div class="ne-row"><h2 class="ne-label ne-grow">Paper style</h2><button class="link" id="paper-reset" type="button">Reset to Blank</button></div><div id="papers" class="ne-cards five" role="radiogroup" aria-label="Paper style"></div></section>
-            <section>
-              <div class="ne-row"><h2 class="ne-label ne-grow" id="layout-title">Choose slide layout on A4</h2><div class="segs" id="layout-tabs" role="tablist" aria-label="Layout controls"><button type="button" role="tab" data-v="simple">Simple Mode</button><button type="button" role="tab" data-v="advanced">Advanced Mode</button></div></div>
-              <div class="ne-two"><div><span class="ne-sub">Slides per sheet</span><div id="per" class="ne-cards pills" role="radiogroup" aria-label="Slides per sheet"></div></div><div><span class="ne-sub">Orientation</span><div id="orient" class="ne-cards pills" role="radiogroup" aria-label="Orientation"></div></div></div>
-              <div id="layouts" class="ne-cards three" role="radiogroup" aria-label="Layout"></div>
-              <div id="advanced-layout" class="ne-two" hidden><label class="opt"><span>Margins <output id="margin-val"></output></span><input id="margin" type="range" min="0" max="25" step="1"></label><label class="opt"><span>Gap between slides <output id="gap-val"></output></span><input id="gap" type="range" min="0" max="20" step="1"></label></div>
-            </section>
-            <section><h2 class="ne-label">Separation of slides</h2><div id="seps" class="ne-cards four" role="radiogroup" aria-label="Separation of slides"></div></section>
-            <section>${toggle("slide-nums", "Slide Number", "On slides (#1)")}${toggle("page-nums", "Page Number", "1, 2, 3… on sheet")}</section>
-          </div>
-        </div>
-        <button id="scroll-hint" class="ne-hint" type="button">Scroll to proceed ${line("m6 9 6 6 6-6")}</button>
-        <div class="ne-foot" id="enhance-foot"><button class="btn btn-ghost" type="button" data-go="3">Back</button><button class="btn ne-cta" id="enhance-next" type="button">Proceed to Download →</button></div>
-      </div>
-
-      <div data-step="5" class="ne-panel ne-finish" hidden>
-        <div class="ne-doc"><span class="ne-pdf">${ICONS.jpgToPdf}</span><span class="ne-fname"><b id="fin-name"></b><small id="fin-meta"></small></span><button class="btn btn-ghost small" type="button" data-start-over>Start Over</button></div>
-        <div class="ne-make">${tile(t)}<h2>Generate Enhanced PDF</h2><p id="fin-text"></p>
-          <button class="btn ne-cta big" id="make" type="button">Download Enhanced PDF</button>
-          <div id="make-progress" class="progress" hidden><div class="bar"><span id="make-bar"></span></div><div class="progress-row"><span id="make-text" role="status"></span><button class="link" id="make-cancel" type="button">Cancel</button></div></div>
-          <p id="make-result" class="result" role="status" hidden></p></div>
-        <div class="ne-foot"><button class="btn btn-ghost" type="button" data-go="4">← Back to Enhance</button><button class="btn btn-ghost" id="make-2" type="button">Download Enhanced PDF</button></div>
-      </div>
-    </section>`;
-
 function toolPage(t) {
-  const enhancer = t.slug === "notes-enhancer";
   const url = `${ORIGIN}/${t.slug}/`;
   const schema = { "@context": "https://schema.org", "@graph": [
     { "@type": "WebApplication", "@id": `${url}#app`, name: `${t.name} by HipedUp`, url, description: t.description, applicationCategory: "UtilitiesApplication", operatingSystem: "Any (runs in a web browser)", browserRequirements: "Requires JavaScript and a modern web browser", isAccessibleForFree: true, offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }, publisher: { "@id": `${ORIGIN}/#organization` } },
@@ -365,15 +269,15 @@ function toolPage(t) {
       </div>
     </section>`;
   const related = t.related.map(toolBySlug).filter(Boolean);
-  return `${head({ title: t.title, description: t.description, url, schema })}${enhancer ? '\n  <link rel="stylesheet" href="/css/enhance.css">' : ""}
+  return `${head({ title: t.title, description: t.description, url, schema })}
   <script type="module" src="/js/tools/${t.slug}.js"></script>
 </head>
 <body data-tool="${t.slug}">
   ${header("tools")}
   <main class="tool-main">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/">HipedUp</a> / <a href="/tools/">Tools</a> / ${esc(t.name)}</nav>
-    ${enhancer ? enhancerApp(t) : `<section class="tool-hero">${tile(t)}<h1>${esc(t.h1)}</h1><p>${esc(t.lede)}</p></section>
-    ${app()}`}
+    <section class="tool-hero">${tile(t)}<h1>${esc(t.h1)}</h1><p>${esc(t.lede)}</p></section>
+    ${app()}
     <div class="tool-info">
       <h2 class="section-title">How to use ${esc(t.name)}</h2>
       <ol class="steps">
@@ -438,6 +342,8 @@ function homeSchema(src) {
   const steps = [...stepsHtml.matchAll(/<li><h3>([\s\S]*?)<\/h3><p>([\s\S]*?)<\/p><\/li>/g)].map(([, n, t]) => [plain(n), plain(t)]);
   if (faq.length !== 7 || steps.length !== 3) throw new Error(`index.html: expected 7 questions and 3 steps, found ${faq.length} and ${steps.length}`);
   const ld = JSON.parse(ldMatch[1]);
+  const about = ld["@graph"].find((n) => n["@type"] === "WebApplication"), [lede] = src.match(/(?<=<meta name="description" content=")[^"]+/);
+  about.description = plain(lede); // the same words in both places
   ld["@graph"] = ld["@graph"].filter((n) => n["@type"] !== "FAQPage" && n["@type"] !== "HowTo");
   ld["@graph"].push(
     { "@type": "FAQPage", "@id": `${ORIGIN}/#faq`, mainEntity: faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
@@ -447,9 +353,22 @@ function homeSchema(src) {
   return src.replace(ldMatch[0], () => `<script type="application/ld+json">${json}</script>`);
 }
 
+// ------------------------------------------------------------------ checks before anything is written
+// Old addresses that now lead to the home page. Their pages are written by hand, so nothing here makes or repairs them.
+const MOVED = ["notes-enhancer"];
+for (const slug of MOVED) {
+  const f = path.join(SITE, slug, "index.html"), page = existsSync(f) ? readFileSync(f, "utf8") : "";
+  if (TOOLS.some((t) => t.slug === slug)) throw new Error(`registry.js: /${slug}/ is a redirect, so a tool can't use it`);
+  if (!/<meta http-equiv="refresh" content="0; url=\/">/.test(page) || !page.includes(`<link rel="canonical" href="${ORIGIN}/">`)) throw new Error(`${slug}/index.html must lead to / (meta refresh and canonical)`);
+}
+// "up to 9 slides" has to be what the layouts offer, wherever it is said
+const MOST = Math.max(...PRINT_PRESETS.map((p) => p.slideBoxes.length));
+const checkCount = (name, text) => { for (const [said, n] of text.matchAll(/up to (\d+) (?:slides|per (?:page|sheet))/gi)) if (Number(n) !== MOST) throw new Error(`${name} says "${said}", but the layouts hold up to ${MOST}`); };
+checkCount("manifest.webmanifest", readFileSync(path.join(SITE, "manifest.webmanifest"), "utf8"));
+
 // ------------------------------------------------------------------ write
 let written = 0;
-const put = (rel, text) => { const f = path.join(SITE, rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, text); written++; };
+const put = (rel, text) => { checkCount(rel, text); const f = path.join(SITE, rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, text); written++; };
 for (const t of TOOLS) if (t.slug) put(`${t.slug}/index.html`, toolPage(t));
 put("tools/index.html", hubPage());
 
@@ -478,7 +397,7 @@ ${["/", "/tools/", ...TOOLS.filter((t) => t.slug).map(toolHref)].map((u) => `  <
 
 put("llms.txt", `# HipedUp
 
-> HipedUp (also typed Hyped Up or Hiped Up) is a set of free browser tools for students' PDFs. The flagship turns dark lecture slide PDFs into clean, white, ink-saving, print-ready pages with up to 8 slides on a sheet. Every tool processes files in the browser; nothing is uploaded.
+> HipedUp (also typed Hyped Up or Hiped Up) is a set of free browser tools for students' PDFs. The flagship turns dark lecture slide PDFs into clean, white, ink-saving, print-ready pages with up to 9 slides on a sheet. Every tool processes files in the browser; nothing is uploaded.
 
 ## Tools
 

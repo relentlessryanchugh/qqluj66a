@@ -23,17 +23,26 @@ Each tool's code is in `site/js/tools/<tool>.js`; shared helpers are in `kit.js`
 Script and stylesheet URLs carry `?v=<hash>` so browsers never run old cached code with a new page.
 `build-tools.mjs` stamps them; after editing only `site/js` or `site/css`, run `node scripts/stamp-assets.mjs`.
 
-## Notes Enhancer
+## The home page
 
-`/notes-enhancer/` is a five-step page: Upload, Re-order, Preview, Enhance, Download. Its markup is `enhancerApp` in
-`scripts/build-tools.mjs`, its styles `site/css/enhance.css`, and its entry `site/js/tools/notes-enhancer.js`.
+`/` is the slide printer. `site/js/app.js` holds the pages, the preview and the export; the parts around it are modules:
 
-- `site/js/enhance/store.js`: the one store (files, pages, selection, preserve data, settings)
-- `files.js`, `preview.js`, `enhance.js`, `finish.js`: the steps
-- `image.js` (filters), `sheets.js` (A4 geometry): pure, no DOM; `worker.js` runs the filters and the detector
-- `draw.js`: composes a sheet once, for the live preview (canvas) and for the PDF (vector paper, slide images)
-- `site/js/lib/preserve/`: finds photos, diagrams, tables and boxes to keep. Pure. Every threshold is in `config.js`;
-  raise `DETECTOR_VERSION` there when results change, because they are cached for the session
+- `engine.js`: opens files, renders pages and builds the PDF. `filters.js`, run by `filter-worker.js`: the look of a slide
+- `preserve.js` (queue, cache, each slide's choice) and `preserve-ui.js` (green marks, switch, count): Keep diagrams.
+  `keep.js` does the pixel work, and `lib/preserve/` finds photos, diagrams, tables and boxes. Every threshold is in
+  its `config.js`; raise `DETECTOR_VERSION` there when results change, because they are cached for the session
+- `layout.js`: layouts and sheet geometry. `sheet-styles.js` and `sheet-ui.js`: paper styles and separators
+- `sheet-view.js`: draws a whole sheet on screen, from the same shapes as the PDF
+- `file-order.js`, `blank-pages.js`, `ink-ui.js`: the order of files and pages, added pages, the ink slider
+- `settings.js` and `setups.js`: saved settings and setups. `old-settings.js` reads what older versions saved
+- `css/workspace.css`: styles only this page needs
+
+`/notes-enhancer/` was a second slide printer. It is part of the home page now, and its address leads there. That page
+is written by hand, and `build-tools.mjs` stops if it is missing or no longer leads to `/`. Settings saved there
+become a setup called "From Notes Enhancer".
+
+`icons/og-image.png` is the picture shown when the site is shared. It names the largest number of slides per sheet, so
+it needs a new one when that changes.
 
 Unit tests (Node 20 or newer, nothing to install):
 

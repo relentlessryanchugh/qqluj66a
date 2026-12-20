@@ -2,7 +2,7 @@
   "id": "/",
   "name": "HipedUp: print dark slides on white",
   "short_name": "HipedUp",
-  "description": "Turn dark lecture slides into white, ink-saving PDFs with up to 8 slides per page. Works offline; files never leave your device.",
+  "description": "Turn dark lecture slides into white, ink-saving PDFs with up to 9 slides per page. Works offline; files never leave your device.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",

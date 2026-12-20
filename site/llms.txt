@@ -1,11 +1,10 @@
 # HipedUp
 
-> HipedUp (also typed Hyped Up or Hiped Up) is a set of free browser tools for students' PDFs. The flagship turns dark lecture slide PDFs into clean, white, ink-saving, print-ready pages with up to 8 slides on a sheet. Every tool processes files in the browser; nothing is uploaded.
+> HipedUp (also typed Hyped Up or Hiped Up) is a set of free browser tools for students' PDFs. The flagship turns dark lecture slide PDFs into clean, white, ink-saving, print-ready pages with up to 9 slides on a sheet. Every tool processes files in the browser; nothing is uploaded.
 
 ## Tools
 
-- [Print Dark Slides](https://hipedup.com/): Dark lecture slides to white, ink-saving pages, up to 8 per sheet.
-- [Notes Enhancer](https://hipedup.com/notes-enhancer/): Lecture slides to clean A4 notes in five guided steps, with diagrams kept.
+- [Print Dark Slides](https://hipedup.com/): Dark lecture slides to white, ink-saving pages, up to 9 per sheet.
 - [Merge PDF](https://hipedup.com/merge-pdf/): Combine PDFs into one file, in the order you choose.
 - [Split PDF](https://hipedup.com/split-pdf/): Extract pages or split into separate files.
 - [Compress PDF](https://hipedup.com/compress-pdf/): Make PDFs smaller while keeping text sharp.

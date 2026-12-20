@@ -8,7 +8,6 @@ const { sanitizeSettings, loadSettings } = await import("../site/js/settings.js"
 const { MAX_SETUPS, SETUP_KEY, bringOverEnhancer, loadSetups } = await import("../site/js/setups.js");
 const { fromEnhancer } = await import("../site/js/old-settings.js");
 const { resolveLayout } = await import("../site/js/layout.js");
-const { slideBoxes, cleanSettings, LAYOUTS } = await import("../site/js/enhance/sheets.js");
 
 const bring = (old) => { store.clear(); store.set("enhancer.v1", JSON.stringify(old)); return bringOverEnhancer(loadSetups()); };
 const quiet = (fn) => { const warn = console.warn; console.warn = () => {}; try { return fn(); } finally { console.warn = warn; } };
@@ -57,16 +56,39 @@ test("nothing saved, or damaged: no setup, no error", () => {
   for (const bad of ["{", "null", "[]", "3"]) { store.set("enhancer.v1", bad); assert.equal(quiet(() => bringOverEnhancer([])).added, null, bad); }
 });
 
+// Where the Notes Enhancer put its slides with a 10 mm margin and a 6 mm gap, in points: sheet width and height, then x, y, width and height of each slide.
+const WAS = {
+  "1-large portrait": [595.3, 841.9, 28.3, 28.3, 538.6, 785.2],
+  "1-large landscape": [841.9, 595.3, 28.3, 28.3, 785.2, 538.6],
+  "2-stacked portrait": [595.3, 841.9, 28.3, 28.3, 538.6, 384.1, 28.3, 429.4, 538.6, 384.1],
+  "2-stacked landscape": [841.9, 595.3, 28.3, 28.3, 785.2, 260.8, 28.3, 306.1, 785.2, 260.8],
+  "2-side portrait": [595.3, 841.9, 28.3, 28.3, 260.8, 785.2, 306.1, 28.3, 260.8, 785.2],
+  "2-side landscape": [841.9, 595.3, 28.3, 28.3, 384.1, 538.6, 429.4, 28.3, 384.1, 538.6],
+  "3-stacked portrait": [595.3, 841.9, 28.3, 28.3, 538.6, 250.4, 28.3, 295.7, 538.6, 250.4, 28.3, 563.1, 538.6, 250.4],
+  "3-stacked landscape": [841.9, 595.3, 28.3, 28.3, 785.2, 168.2, 28.3, 213.5, 785.2, 168.2, 28.3, 398.7, 785.2, 168.2],
+  "3-feature portrait": [595.3, 841.9, 28.3, 28.3, 538.6, 476.3, 28.3, 521.6, 260.8, 291.9, 306.1, 521.6, 260.8, 291.9],
+  "3-feature landscape": [841.9, 595.3, 28.3, 28.3, 785.2, 323.4, 28.3, 368.7, 384.1, 198.2, 429.4, 368.7, 384.1, 198.2],
+  "3-side portrait": [595.3, 841.9, 28.3, 28.3, 168.2, 785.2, 213.5, 28.3, 168.2, 785.2, 398.7, 28.3, 168.2, 785.2],
+  "3-side landscape": [841.9, 595.3, 28.3, 28.3, 250.4, 538.6, 295.7, 28.3, 250.4, 538.6, 563.1, 28.3, 250.4, 538.6],
+  "4-grid portrait": [595.3, 841.9, 28.3, 28.3, 260.8, 384.1, 306.1, 28.3, 260.8, 384.1, 28.3, 429.4, 260.8, 384.1, 306.1, 429.4, 260.8, 384.1],
+  "4-grid landscape": [841.9, 595.3, 28.3, 28.3, 384.1, 260.8, 429.4, 28.3, 384.1, 260.8, 28.3, 306.1, 384.1, 260.8, 429.4, 306.1, 384.1, 260.8],
+  "4-stacked portrait": [595.3, 841.9, 28.3, 28.3, 538.6, 183.5, 28.3, 228.9, 538.6, 183.5, 28.3, 429.4, 538.6, 183.5, 28.3, 630, 538.6, 183.5],
+  "4-stacked landscape": [841.9, 595.3, 28.3, 28.3, 785.2, 121.9, 28.3, 167.2, 785.2, 121.9, 28.3, 306.1, 785.2, 121.9, 28.3, 445, 785.2, 121.9],
+};
 test("every layout lands where the Notes Enhancer put it", () => {
-  const near = (a, b, what) => assert.ok(Math.abs(a - b) < 3, `${what}: ${a} and ${b}`); // points; "1 large + 2 small" splits its rows a little differently
-  for (const { id, per } of LAYOUTS) for (const orientation of ["portrait", "landscape"]) {
-    const old = cleanSettings({ per, layout: id, orientation, margin: 10, gap: 6 }), was = slideBoxes(old);
-    const g = resolveLayout(sanitizeSettings(fromEnhancer(old))), [W, H] = g.sheet, m = g.marginMm * 72 / 25.4;
-    assert.equal(g.per, per, id);
-    near(W, was.W, id); near(H, was.H, id);
+  const near = (a, b, what) => assert.ok(Math.abs(a - b) < 3, `${what}: ${a} and ${b}`);
+  for (const [name, [w, h, ...was]] of Object.entries(WAS)) {
+    const [layout, orientation] = name.split(" "), per = Number(layout[0]);
+    const g = resolveLayout(sanitizeSettings(fromEnhancer({ per, layout, orientation, margin: 10, gap: 6 }))), [W, H] = g.sheet, m = g.marginMm * 72 / 25.4;
+    assert.equal(g.per, per, name);
+    assert.equal(was.length, per * 4, name);
+    near(W, w, name); near(H, h, name);
     g.preset.slideBoxes.forEach((b, k) => {
-      const o = was.boxes[k], name = `${id} ${orientation} slide ${k + 1}`, at = { x: m + b.x * (W - 2 * m), y: m + b.y * (H - 2 * m), w: b.w * (W - 2 * m), h: b.h * (H - 2 * m) };
-      if (id === "3-feature") { near(at.x, o.x, name); near(at.w, o.w, name); assert.ok(Math.abs(at.h - o.h) < 20, name); } else for (const side of ["x", "y", "w", "h"]) near(at[side], o[side], `${name} ${side}`);
+      const at = [m + b.x * (W - 2 * m), m + b.y * (H - 2 * m), b.w * (W - 2 * m), b.h * (H - 2 * m)];
+      at.forEach((v, i) => {
+        if (layout === "3-feature" && i % 2) { if (i === 3) assert.ok(Math.abs(v - was[k * 4 + i]) < 20, name); } // "1 large + 2 small" splits its rows a little differently
+        else near(v, was[k * 4 + i], `${name} slide ${k + 1}`);
+      });
     });
   }
 });
