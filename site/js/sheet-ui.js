@@ -1,7 +1,7 @@
 // The sheet on screen: the outline drawing of a printed sheet, and the controls for its paper, lines, numbers,
 // margin and gap. What is drawn comes from the same shapes as the PDF (layout.js, sheet-styles.js).
-import { GAP_MM, MARGIN_MM, MM, NUM_CORNERS, cornerRadius, marginPt, placeOnSheet, resolveLayout, sheetDecor, slideNumberDecor } from "./layout.js?v=2da36b5454";
-import { PAPER_STYLES, SEPARATORS, paperShapes, sheetOver } from "./sheet-styles.js?v=2da36b5454";
+import { GAP_MM, MARGIN_MM, MM, NUM_CORNERS, cornerRadius, marginPt, placeOnSheet, resolveLayout, sheetDecor, slideNumberDecor } from "./layout.js?v=3d4e70844c";
+import { PAPER_STYLES, SEPARATORS, paperShapes, sheetOver } from "./sheet-styles.js?v=3d4e70844c";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -18,8 +18,9 @@ const paperNodes = (id, W, H, k = 3) => paperShapes(id, W, H).map((d) => svgEl("
  * A sheet as SVG nodes, drawn from the very placement and shapes the PDF writer uses, so a card, the live preview
  * and the printed page always match. SVG is y-down: y becomes H - y. g: from resolveLayout.
  * mini: the small card version (the layout alone: no margin line, paper or lines between slides, every third note line).
+ * first, count: the slides on it, when it is one page of a booklet; empty: a blank page at the end of one.
  */
-export function sheetNodes(g, aspect, { mini = false } = {}) {
+export function sheetNodes(g, aspect, { mini = false, first = 0, count = g.per, empty = false } = {}) {
   const [W, H] = g.sheet;
   const px = (w) => ({ "stroke-width": w, "vector-effect": "non-scaling-stroke" });
   const nodes = [svgEl("rect", { class: "sheet-paper", x: 0, y: 0, width: W, height: H, rx: mini ? 14 : 3, ...px(mini ? 1 : 1.5) })];
@@ -28,21 +29,26 @@ export function sheetNodes(g, aspect, { mini = false } = {}) {
     const m = marginPt(g.marginMm);
     nodes.push(...paperNodes(g.paperStyle, W, H), svgEl("rect", { class: "sheet-margin", x: m, y: m, width: W - 2 * m, height: H - 2 * m, "stroke-dasharray": "6 5", ...px(1) }));
   }
+  if (empty) {
+    const t = svgEl("text", { class: "sheet-num", x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 22, "font-family": "system-ui" });
+    t.textContent = "Blank";
+    return [...nodes, t];
+  }
   for (const d of sheetDecor(g, { mini })) {
     if (d.t === "rect") nodes.push(svgEl("rect", { class: `sheet-zone${d.bg ? " solid" : ""}`, x: d.x, y: H - d.y - d.h, width: d.w, height: d.h, rx: d.r || 0, ...px(mini ? 1 : 1.2) }));
     else if (d.t === "line") nodes.push(line(d));
     else if (d.t === "text" && !mini) { const t = svgEl("text", { class: "sheet-num", x: d.x, y: H - d.y, "font-size": 11, "font-family": "system-ui" }); t.textContent = d.text; nodes.push(t); }
   }
   const framed = !mini && (g.separator === "sharp" || g.separator === "rounded");
-  for (let k = 0; k < g.per; k++) {
+  for (let k = 0; k < count; k++) {
     const pl = placeOnSheet(k, aspect * 100, 100, g);
     nodes.push(svgEl("rect", { class: `sheet-slot${framed ? " framed" : ""}`, x: pl.x, y: H - pl.y - pl.height, width: pl.width, height: pl.height, rx: mini ? 6 : framed ? cornerRadius(pl, g) : 1.5, ...px(framed ? 1.5 : 1) }));
     const size = Math.min(mini ? 120 : 28, pl.height * 0.45, pl.width * 0.45);
     const t = svgEl("text", { class: "sheet-num", x: pl.x + pl.width / 2, y: H - pl.y - pl.height / 2 + size * 0.36, "text-anchor": "middle", "font-size": size, "font-family": "system-ui", "font-weight": mini ? 600 : null });
-    t.textContent = String(k + 1);
+    t.textContent = String(first + k + 1);
     nodes.push(t);
     if (!mini && g.slideNums) {
-      for (const d of slideNumberDecor(pl, g.slideNums.start + k, g.slideNums)) {
+      for (const d of slideNumberDecor(pl, g.slideNums.start + first + k, g.slideNums)) {
         if (d.t === "rect") nodes.push(svgEl("rect", { class: "sheet-badge", x: d.x, y: H - d.y - d.h, width: d.w, height: d.h, rx: d.r, ...px(1) }));
         else { const n = svgEl("text", { class: g.slideNums.style === "plain" ? "sheet-badge-num plain" : "sheet-badge-num", x: d.x, y: H - d.y, "font-size": d.size, "font-family": "Helvetica, Arial, sans-serif" }); n.textContent = d.text; nodes.push(n); }
       }

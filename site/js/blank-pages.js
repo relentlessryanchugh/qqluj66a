@@ -2,8 +2,8 @@
 // A note page prints in the sheet's note style (blank, ruled lines or a dot grid) and is not counted as a slide. A blank
 // slide is an empty place: the sheet's own paper shows, with the border and number every slide gets. Pages are only
 // kept for this session, like zones; the export draws them as vectors (engine.js).
-import { chosenPreset, notePageDecor, placeOnSheet, resolveLayout, slotDecor } from "./layout.js?v=2da36b5454";
-import { paperShapes } from "./sheet-styles.js?v=2da36b5454";
+import { chosenPreset, notePageDecor, placeOnSheet, resolveLayout, slotDecor } from "./layout.js?v=3d4e70844c";
+import { paperShapes } from "./sheet-styles.js?v=3d4e70844c";
 
 /** " + 1 note page + 2 blank slides", or nothing. */
 export function addedText(pages) {
@@ -56,7 +56,7 @@ export function blankPages(app) {
     },
     /** True once after anything the drawings depend on has changed: thumbnails and preview have to be drawn again. */
     stale() {
-      const s = app.settings(), key = [s.notesFillStyle, chosenPreset(s).id, s.rows, s.cols, s.paper, s.margin, s.gap, s.separator, s.orientation, s.paperStyle].join("|");
+      const s = app.settings(), key = [s.notesFillStyle, chosenPreset(s).id, s.rows, s.cols, s.paper, s.margin, s.gap, s.separator, s.orientation, s.paperStyle, s.booklet].join("|");
       const changed = key !== drawn;
       drawn = key;
       return changed;

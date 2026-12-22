@@ -1,8 +1,9 @@
 // The settings of the print page: what they are to begin with, and reading, checking and saving them.
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE } from "./filters.js?v=2da36b5454";
-import { DEFAULT_PRESET, GAP_MM, MARGIN_MM, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, QUALITIES, presetById, snapDpi } from "./layout.js?v=2da36b5454";
-import { migrateLayout, migratePreset } from "./old-settings.js?v=2da36b5454";
-import { PAPER_STYLES, SEPARATORS } from "./sheet-styles.js?v=2da36b5454";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE } from "./filters.js?v=3d4e70844c";
+import { BOOKLET_PRINT } from "./booklet.js?v=3d4e70844c";
+import { DEFAULT_PRESET, GAP_MM, MARGIN_MM, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, QUALITIES, presetById, snapDpi } from "./layout.js?v=3d4e70844c";
+import { migrateLayout, migratePreset } from "./old-settings.js?v=3d4e70844c";
+import { PAPER_STYLES, SEPARATORS } from "./sheet-styles.js?v=3d4e70844c";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 // v2 adds the slide number options. A v1 save is read once, checked and copied to v2; v1 itself is left as it was.
@@ -18,6 +19,7 @@ const DEFAULTS = {
   advanced: false, gap: null, paperStyle: "blank", separator: "none", pageNumberStyle: "of", // gap: mm, or null for the layout's own
   notesFillStyle: "ruled", showNotesHeader: true, costPerPage: 2, currency: "₹",
   slideNumbers: false, slideNumStart: 1, slideNumPos: "br", slideNumStyle: "pill",
+  booklet: false, bookletPrint: "both", // both sides at once, or one side at a time
 };
 export const CURRENCIES = ["₹", "$", "€", "£", "Rs"];
 
@@ -85,6 +87,8 @@ export function sanitizeSettings(saved) {
     slideNumStart: int(s.slideNumStart, 0, 9999),
     slideNumPos: oneOf(s.slideNumPos, NUM_CORNERS),
     slideNumStyle: oneOf(s.slideNumStyle, NUM_STYLES),
+    booklet: bool(s.booklet),
+    bookletPrint: oneOf(s.bookletPrint, BOOKLET_PRINT),
   };
   // a custom grid is only kept whole: one bad dimension resets it
   if (clean.rows === undefined || clean.cols === undefined) { clean.rows = clean.cols = undefined; if (clean.presetId === "custom") clean.presetId = undefined; }

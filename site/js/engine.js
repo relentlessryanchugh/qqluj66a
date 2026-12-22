@@ -1,11 +1,12 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream, BlendMode, LineCapStyle, StandardFonts, appendBezierCurve, clip, closePath, concatTransformationMatrix, degrees, drawObject, endPath, fill, lineTo, moveTo, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=2da36b5454";
-import { shiftMask, zoneRegions } from "./zones.js?v=2da36b5454";
-import { placeMasks } from "./track.js?v=2da36b5454";
-import { sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=2da36b5454";
-import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=2da36b5454";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=3d4e70844c";
+import { shiftMask, zoneRegions } from "./zones.js?v=3d4e70844c";
+import { placeMasks } from "./track.js?v=3d4e70844c";
+import { paperSheets, printSides } from "./booklet.js?v=3d4e70844c";
+import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=3d4e70844c";
+import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=3d4e70844c";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -305,7 +306,7 @@ const abortError = (what = "Cancelled") => new DOMException(what, "AbortError");
 
 export class FilterPool {
   /** url: the worker script. It answers each job with { encoded }, { buffer } or, for any other output, { result }. */
-  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=2da36b5454", import.meta.url)) {
+  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=3d4e70844c", import.meta.url)) {
     this.size = size;
     this.url = url;
     this.workers = new Set();
@@ -440,17 +441,14 @@ export async function exportPdf(pages, settings, { pool, onProgress = () => {}, 
   const out = await PDFDocument.create();
   const geom = resolveLayout(settings);
   geom.font = (geom.header && geom.preset.hasHeader) || geom.slideNums || settings.pageNumbers ? await out.embedFont(StandardFonts.Helvetica) : null;
-  const sheets = Math.ceil(pages.length / geom.per);
+  const count = Math.ceil(pages.length / geom.per), paper = paperPages(out, count, settings, geom);
 
-  if (pipeline === "vector") await placeVector(out, pages, libs, settings, geom, { onProgress, signal });
-  else await placeRaster(out, pages, settings, geom, { pool, onProgress, signal });
-
-  const over = sheetOver(geom); // last, so a slide that touches the next one does not cover the line between them
-  if (over.length) for (const p of out.getPages()) drawShapes(p, over, geom);
-  if (settings.pageNumbers) out.getPages().forEach((p, n, all) => drawShapes(p, sheetNumberDecor(geom, settings, n, all.length), geom));
+  if (pipeline === "vector") await placeVector(out, pages, libs, settings, geom, { paper, onProgress, signal });
+  else await placeRaster(out, pages, settings, geom, { pool, paper, onProgress, signal });
+  paper.finish();
   onProgress({ done: pages.length, total: pages.length, stage: "Saving PDF" });
   const bytes = await out.save({ useObjectStreams: false });
-  return { bytes, pipeline, sheets };
+  return { bytes, pipeline, sheets: paperSheets(count, geom.booklet) };
 }
 
 const isNote = (page) => page.source.kind === "blank";
@@ -482,7 +480,7 @@ async function loadVectorSources(pages) {
 }
 
 /** Embed the original pages (text stays vector). Invert and logo removal are drawn over each page. */
-async function placeVector(out, pages, libs, settings, geom, { onProgress, signal }) {
+async function placeVector(out, pages, libs, settings, geom, { paper, onProgress, signal }) {
   const per = geom.per;
   const invert = settings.filters.includes("invert");
   const number = slideCounter(geom);
@@ -491,7 +489,7 @@ async function placeVector(out, pages, libs, settings, geom, { onProgress, signa
     if (signal?.aborted) throw abortError("Export cancelled");
     const { source, index } = pages[n];
     const k = n % per;
-    if (k === 0) sheetPage = newSheet(out, geom);
+    if (k === 0) sheetPage = paper.next();
     if (source.kind === "blank") {
       placeNote(sheetPage, pages[n], k, geom, number);
       if (k === per - 1 || n === pages.length - 1) onProgress({ done: n + 1, total: pages.length, stage: "Placing pages" });
@@ -630,7 +628,7 @@ async function isLightSourcePage(source, index) {
  * in parallel (workers), but at most one more than the pool has workers are in flight, so memory stays
  * at a few page images however many slides share a sheet.
  */
-async function placeRaster(out, pages, settings, geom, { pool, onProgress, signal }) {
+async function placeRaster(out, pages, settings, geom, { pool, paper, onProgress, signal }) {
   const per = geom.per;
   const mobile = isMobileDevice();
   const bw = settings.filters.includes("threshold"); // sharp edges and few tones: stored without loss
@@ -646,7 +644,7 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
     const img = await inFlight.shift();
     if (signal?.aborted) throw abortError("Export cancelled");
     const k = placed % per;
-    if (k === 0) sheetPage = newSheet(out, geom);
+    if (k === 0) sheetPage = paper.next();
     if (img.note) {
       placeNote(sheetPage, img.note, k, geom, number);
       placed++;
@@ -710,11 +708,38 @@ async function placeRaster(out, pages, settings, geom, { pool, onProgress, signa
   }
 }
 
-/** A new sheet with its paper pattern and note zones already drawn as vectors. */
-function newSheet(out, geom) {
-  const page = out.addPage(geom.sheet);
-  drawShapes(page, sheetUnder(geom), geom);
-  return page;
+/**
+ * The paper of an export, for `count` pages filled one after another: each a sheet of its own or, in a booklet,
+ * half of one side of a sheet. next() is the following page with its paper pattern and note zones drawn as vectors;
+ * from then on drawing on it lands in its half. finish() completes the last one.
+ */
+function paperPages(out, count, settings, geom) {
+  const at = new Map(), half = (page, x) => page.pushOperators(pushGraphicsState(), concatTransformationMatrix(1, 0, 0, 1, x, 0));
+  for (const { halves } of printSides(count, geom)) {
+    const page = out.addPage(geom.paper);
+    for (const { page: n, x } of halves) {
+      if (n !== null) { at.set(n, { page, x }); continue; }
+      half(page, x); // a blank page at the end of a booklet: the bare paper
+      drawShapes(page, paperShapes(geom.paperStyle, ...geom.sheet), geom);
+      page.pushOperators(popGraphicsState());
+    }
+  }
+  let n = -1;
+  const finish = () => {
+    if (n < 0) return;
+    const { page, x } = at.get(n);
+    drawShapes(page, sheetOver(geom), geom); // last, so a slide that touches the next one does not cover the line between them
+    if (settings.pageNumbers) drawShapes(page, sheetNumberDecor(geom, settings, n, count), geom);
+    if (x) page.pushOperators(popGraphicsState());
+  };
+  const next = () => {
+    finish();
+    const { page, x } = at.get(++n);
+    if (x) half(page, x);
+    drawShapes(page, sheetUnder(geom), geom);
+    return page;
+  };
+  return { next, finish };
 }
 
 /** Draw a slide in its place: on white where the paper has a pattern (a PDF page may leave its background open), and cut to round corners. */

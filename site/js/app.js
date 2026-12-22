@@ -1,19 +1,21 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=2da36b5454";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=2da36b5454";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=2da36b5454";
-import { keptFor } from "./preserve.js?v=2da36b5454";
-import { keepControls } from "./preserve-ui.js?v=2da36b5454";
-import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=2da36b5454";
-import { setupControls } from "./setups.js?v=2da36b5454";
-import { addedText, blankPages } from "./blank-pages.js?v=2da36b5454";
-import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=2da36b5454";
-import { inkControls } from "./ink-ui.js?v=2da36b5454";
-import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=2da36b5454";
-import { sheetView } from "./sheet-view.js?v=2da36b5454";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=2da36b5454";
-import { track } from "./analytics.js?v=2da36b5454";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=2da36b5454";
-import { PRESETS, PRINT_PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi } from "./layout.js?v=2da36b5454";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=3d4e70844c";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=3d4e70844c";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=3d4e70844c";
+import { keptFor } from "./preserve.js?v=3d4e70844c";
+import { keepControls } from "./preserve-ui.js?v=3d4e70844c";
+import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=3d4e70844c";
+import { setupControls } from "./setups.js?v=3d4e70844c";
+import { addedText, blankPages } from "./blank-pages.js?v=3d4e70844c";
+import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=3d4e70844c";
+import { inkControls } from "./ink-ui.js?v=3d4e70844c";
+import { paperSheets } from "./booklet.js?v=3d4e70844c";
+import { bindBooklet, bookletNodes, syncBooklet } from "./booklet-ui.js?v=3d4e70844c";
+import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=3d4e70844c";
+import { sheetView } from "./sheet-view.js?v=3d4e70844c";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=3d4e70844c";
+import { track } from "./analytics.js?v=3d4e70844c";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=3d4e70844c";
+import { PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi, twinPreset } from "./layout.js?v=3d4e70844c";
 
 const $ = (sel) => document.querySelector(sel);
 const INVERT_HINTS = {
@@ -599,6 +601,7 @@ function bindControls() {
   $("#paper").onchange = (e) => update({ paper: e.target.value }, { preview: false });
   $("#order").onchange = (e) => update({ order: e.target.value }, { preview: false });
   bindSheetStyle((patch) => update(patch, { preview: false }));
+  bindBooklet((patch) => update(patch, { preview: false }));
   $("#add-note").onclick = () => insertBlankPage(false);
   $("#add-blank").onclick = () => insertBlankPage(true);
   document.querySelectorAll("#dpi-seg [data-dpi]").forEach((b) => { b.onclick = () => update({ dpi: snapDpi(b.dataset.dpi) }, { preview: false }); });
@@ -1428,13 +1431,13 @@ let carouselKey = "", carouselShown = "";
 function renderPresetCarousel(aspect) {
   const s = state.settings;
   const custom = s.presetFilter === "custom";
-  const list = custom ? [] : presetsFor(s.presetFilter);
+  const list = custom ? [] : presetsFor(s.presetFilter, s.booklet);
   $("#preset-count").textContent = custom ? "Custom grid" : `${list.length} preset${list.length === 1 ? "" : "s"}`;
   $("#preset-carousel").hidden = custom;
   const track = $("#preset-track");
-  const chosen = s.presetId;
+  const chosen = chosenPreset(s).id;
   // rebuild only when what the cards draw changes; a new choice just moves the checked state
-  const key = [s.presetFilter, aspect.toFixed(4), s.paper, s.margin, s.gap, s.notesFillStyle, s.showNotesHeader].join("|");
+  const key = [s.presetFilter, s.booklet, aspect.toFixed(4), s.paper, s.margin, s.gap, s.notesFillStyle, s.showNotesHeader].join("|");
   if (key !== carouselKey) {
     carouselKey = key;
     track.replaceChildren(...list.map((p) => presetCard(p, aspect)));
@@ -1512,13 +1515,14 @@ function drawSheetPreview() {
   const included = state.pages.filter((p) => p.include);
   renderPresetCarousel(aspect);
   const svg = $("#sheet-svg");
-  svg.setAttribute("viewBox", `-6 -6 ${g.sheet[0] + 12} ${g.sheet[1] + 12}`);
-  svg.replaceChildren(...sheetNodes(g, aspect));
-  svg.setAttribute("aria-label", `Sheet layout preview: ${g.preset.name}${g.preset.hasNotes ? `, ${g.fill === "blank" ? "blank" : g.fill === "dots" ? "dot grid" : "ruled"} note space` : ""}`);
-  const sheets = Math.ceil(included.length / g.per);
+  svg.setAttribute("viewBox", `-6 -6 ${g.paper[0] + 12} ${g.paper[1] + 12}`);
+  svg.replaceChildren(...(g.booklet ? bookletNodes(g, aspect, included.length) : sheetNodes(g, aspect)));
+  svg.setAttribute("aria-label", `Sheet layout preview: ${g.booklet ? "booklet, " : ""}${g.preset.name}${g.preset.hasNotes ? `, ${g.fill === "blank" ? "blank" : g.fill === "dots" ? "dot grid" : "ruled"} note space` : ""}`);
+  const pages = Math.ceil(included.length / g.per), sheets = paperSheets(pages, g.booklet);
   const slides = included.filter((p) => !p.blank).length;
   const what = `${slides} slide${slides === 1 ? "" : "s"}${addedText(included)}`;
-  $("#sheet-caption").textContent = `${g.preset.custom ? g.preset.name : `${g.preset.badge} ${g.preset.name}`} · ${what} → ${sheets} sheet${sheets === 1 ? "" : "s"} · ${s.paper === "a4" ? "A4" : "Letter"} ${g.preset.orientation}`;
+  $("#sheet-caption").textContent = `${g.preset.custom ? g.preset.name : `${g.preset.badge} ${g.preset.name}`} · ${what} → ${g.booklet ? `${pages} page${pages === 1 ? "" : "s"} on ` : ""}${sheets} sheet${sheets === 1 ? "" : "s"} · ${s.paper === "a4" ? "A4" : "Letter"} ${g.booklet ? "landscape, folded" : g.preset.orientation}`;
+  syncBooklet(s, pages);
   updateSavings(slides, g.per, included);
   syncLayoutMode();
   redrawBlankPages();
@@ -1528,15 +1532,15 @@ function drawSheetPreview() {
 /** "64 slides → 8 A4 sheets • 88% paper saved • ~₹112 saved (at ₹2/page)", live as pages and layouts change. */
 function updateSavings(active, per, included) {
   const s = state.settings;
-  const { sheetsNeeded, sheetsSaved, percentSaved, moneySaved } = paperSavings(active, per, s.costPerPage, included.length);
+  const { sheetsNeeded, sheetsSaved, percentSaved, printsSaved, moneySaved } = paperSavings(active, per, s.costPerPage, included.length, s.booklet);
   const paper = s.paper === "a4" ? "A4" : "Letter";
   const money = (v) => `${s.currency}${s.currency.length > 1 ? " " : ""}${Number(v.toFixed(2)).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-  const parts = [`${active} slide${active === 1 ? "" : "s"}${addedText(included)} → ${sheetsNeeded} ${paper} sheet${sheetsNeeded === 1 ? "" : "s"}`];
-  if (sheetsSaved > 0) parts.push(`${percentSaved}% paper saved`, `~${money(moneySaved)} saved`);
+  const parts = [`${active} slide${active === 1 ? "" : "s"}${addedText(included)} → ${sheetsNeeded} ${paper} sheet${sheetsNeeded === 1 ? "" : "s"}${s.booklet ? ", both sides" : ""}`];
+  if (sheetsSaved > 0) parts.push(`${percentSaved}% paper saved`, ...(printsSaved ? [`~${money(moneySaved)} saved`] : []));
   else if (s.filters.length) parts.push("Ink-saving mode ON");
   $("#savings-text").textContent = parts.join(" • ");
   const rate = $("#rate-btn");
-  rate.hidden = sheetsSaved === 0;
+  rate.hidden = printsSaved === 0;
   rate.textContent = `(at ${money(s.costPerPage)}/page)`;
   $("#savings").classList.toggle("ink", sheetsSaved === 0 && s.filters.length > 0);
 }
@@ -1564,8 +1568,8 @@ function chooseFilter(filter) {
   const s = state.settings;
   if (filter === s.presetFilter) return;
   if (filter === "custom") return update(toCustom(), { preview: false });
-  const back = s.presetId === "custom" ? s.lastPresetId : s.presetId;
-  const list = presetsFor(filter);
+  const back = s.presetId === "custom" ? s.lastPresetId : chosenPreset(s).id;
+  const list = presetsFor(filter, s.booklet);
   const keep = list.find((p) => p.id === back) || list.find((p) => p.id === s.lastPresetId) || list[0];
   update({ presetFilter: filter, presetId: keep.id, lastPresetId: keep.id, orientation: keep.orientation, order: keep.order === "down" ? "vertical" : "horizontal" }, { preview: false });
 }
@@ -1576,10 +1580,7 @@ function chooseOrientation(orientation) {
   const p = chosenPreset(s);
   if (p.custom) return update({ orientation }, { preview: false });
   if (p.orientation === orientation) return;
-  const twins = PRINT_PRESETS.filter((q) => q.slides === p.slides && q.orientation === orientation);
-  // the closest kind: notes or not, the same number of note zones, then the same box style and reading order
-  const score = (q) => (q.hasNotes === p.hasNotes) * 8 + (q.noteZones.length === p.noteZones.length) * 4 + (q.boxStyle === p.boxStyle) * 2 + (q.order === p.order);
-  const twin = twins.reduce((best, q) => (!best || score(q) > score(best) ? q : best), null);
+  const twin = twinPreset(p, orientation);
   if (twin) choosePreset(twin);
 }
 
@@ -1760,7 +1761,7 @@ async function dropEmptyFile(target) {
 
 function exportName() {
   const base = (state.sources[0]?.name || "notes").replace(/\.pdf$/i, "");
-  return `${base}${state.sources.length > 1 ? "-merged" : ""}-print.pdf`;
+  return `${base}${state.sources.length > 1 ? "-merged" : ""}${state.settings.booklet ? "-booklet" : "-print"}.pdf`;
 }
 
 // The last PDF, kept so it can be saved again without building it again, until anything that changes it does.
@@ -1839,7 +1840,7 @@ async function doExport() {
     $("#after-export").hidden = false;
     $("#save-again").hidden = false;
     result.className = "result";
-    result.textContent = `Saved ${saved}: ${sheets} sheet${sheets === 1 ? "" : "s"}, ${formatBytes(bytes.length)}, in ${seconds.toFixed(1)} s${pipeline === "vector" ? ". Text stays as vectors." : "."}`;
+    result.textContent = `Saved ${saved}: ${state.settings.booklet ? "booklet of " : ""}${sheets} sheet${sheets === 1 ? "" : "s"}, ${formatBytes(bytes.length)}, in ${seconds.toFixed(1)} s${pipeline === "vector" ? ". Text stays as vectors." : "."}`;
     showSavedCard(pages.length - notes, sheets);
     track("export_done", { pages: pages.length - notes, sheets, seconds, pipeline });
   } catch (err) {

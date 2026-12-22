@@ -1,26 +1,41 @@
 // Sheet view: the printed sheet itself on the stage, slides and all, with full screen. Everything on it comes from the
 // same shapes and places as the PDF (layout.js, sheet-styles.js); the slides are processed like the slide preview.
-import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=2da36b5454";
-import { sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=2da36b5454";
+import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=3d4e70844c";
+import { firstPage, moved, printSides, sideWith } from "./booklet.js?v=3d4e70844c";
+import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=3d4e70844c";
 
 const phone = isMobileDevice();
 
+/** The printed sides of these pages, in the order the sheets lie: a sheet each, or the front and back of a booklet's sheets. */
+export const sidesOf = (pages, g) => printSides(Math.ceil(pages.length / g.per), { ...g, booklet: g.booklet && "both" });
+
 /**
- * Everything on sheet n (0-based) of these pages, in the order it is drawn. pages: the ones that print.
+ * Everything on printed side n (0-based) of these pages, in the order it is drawn. pages: the ones that print.
  * Returns { W, H, sheets, under, slots: [{ page, pl, r: corner radius, px: its width in the PDF in pixels, over }], over }.
  */
 export function composeSheet(pages, s, n) {
-  const g = resolveLayout(s), [W, H] = g.sheet, from = n * g.per, sheets = Math.ceil(pages.length / g.per);
+  const g = resolveLayout(s), [W, H] = g.paper, sides = sidesOf(pages, g), out = { W, H, sheets: sides.length, under: [], slots: [], over: [] };
+  for (const { page, x } of sides[n]?.halves ?? []) {
+    const half = page === null ? { under: paperShapes(g.paperStyle, ...g.sheet), slots: [], over: [] } : composePage(pages, s, g, page), at = (d) => moved(d, x);
+    out.under.push(...half.under.map(at));
+    out.slots.push(...half.slots.map((q) => ({ ...q, pl: moved(q.pl, x), over: q.over.map(at) })));
+    out.over.push(...half.over.map(at));
+  }
+  return out;
+}
+/** What is on one page: a sheet, or half of one in a booklet. */
+function composePage(pages, s, g, n) {
+  const from = n * g.per, sheets = Math.ceil(pages.length / g.per);
   let number = (g.slideNums?.start ?? 0) + pages.slice(0, from).filter((p) => !p.blank || p.empty).length;
   const slots = pages.slice(from, from + g.per).map((page, k) => {
     const pl = placeOnSheet(k, page.size[0], page.size[1], g);
     const over = page.blank && !page.empty ? notePageDecor(pl, g) : [...slotDecor(pl, g), ...(g.slideNums ? slideNumberDecor(pl, number++, g.slideNums) : [])];
     return { page, pl, r: cornerRadius(pl, g), px: Math.floor(exportScale(page.size, g, s.dpi, pages.length, phone, k) * page.size[0]), over };
   });
-  return { W, H, sheets, under: sheetUnder(g), slots, over: [...sheetOver(g), ...(s.pageNumbers ? sheetNumberDecor(g, s, n, sheets) : [])] };
+  return { under: sheetUnder(g), slots, over: [...sheetOver(g), ...(s.pageNumbers ? sheetNumberDecor(g, s, n, sheets) : [])] };
 }
 
-/** Which sheet the page at index i of all pages is on. One that does not print counts as the next one that does. */
+/** Which sheet (in a booklet, which of its pages) the page at index i of all pages is on. One that does not print counts as the next one that does. */
 export function sheetOf(pages, i, per) {
   const before = pages.slice(0, i).filter((p) => p.include).length, total = pages.filter((p) => p.include).length;
   return total ? Math.floor(Math.min(before, total - 1) / per) : 0;
@@ -70,7 +85,11 @@ export function sheetView(app) {
   const stage = $(".stage"), canvas = $("#sheet-canvas"), done = new Map(); // page key -> { look, canvas }
   let on = false, sheet = null, job = null, failed = 0;
   const printing = () => app.pages().filter((p) => p.include);
-  const per = () => resolveLayout(app.settings()).per;
+  /** Where the selected page prints: the printed sides, and which of them it is on. */
+  function place() {
+    const g = resolveLayout(app.settings()), sides = sidesOf(printing(), g);
+    return { g, sides, n: Math.max(0, sideWith(sides, sheetOf(app.pages(), app.current(), g.per))) };
+  }
   const isFull = () => document.fullscreenElement === stage || stage.classList.contains("fill");
 
   function paint() {
@@ -97,13 +116,13 @@ export function sheetView(app) {
   }
 
   function label() {
-    const pages = printing(), n = sheetOf(app.pages(), app.current(), per()), sheets = Math.ceil(pages.length / per());
-    $("#page-label").textContent = sheets ? `Sheet ${n + 1} of ${sheets}` : "No sheets";
+    const { g, sides, n } = place(), sheets = sides.length;
+    $("#page-label").textContent = !sheets ? "No sheets" : g.booklet ? `Sheet ${sides[n].sheet + 1} of ${sides.at(-1).sheet + 1}, ${sides[n].back ? "back" : "front"}` : `Sheet ${n + 1} of ${sheets}`;
     $("#prev-page").disabled = n <= 0;
     $("#next-page").disabled = n >= sheets - 1;
-    const s = app.settings(), { preset } = resolveLayout(s);
+    const paper = app.settings().paper === "a4" ? "A4" : "Letter";
     $("#sheet-note").textContent = !sheets ? "Tick at least one page to see a sheet."
-      : `${s.paper === "a4" ? "A4" : "Letter"} ${preset.orientation}, as it prints. ${failed ? "A slide could not be drawn. " : ""}Select a slide to open it.`;
+      : `${paper} ${g.booklet ? "landscape, as it prints. Folding puts the pages in order" : `${g.preset.orientation}, as it prints`}. ${failed ? "A slide could not be drawn. " : ""}Select a slide to open it.`;
   }
 
   /** Draw the sheet: at once with what is ready, then slide by slide. */
@@ -114,7 +133,7 @@ export function sheetView(app) {
     label();
     canvas.hidden = !pages.length;
     if (!pages.length) { sheet = null; $("#preview-busy").hidden = true; return; }
-    sheet = composeSheet(pages, app.settings(), sheetOf(app.pages(), app.current(), per()));
+    sheet = composeSheet(pages, app.settings(), place().n);
     const { w, h } = app.room(), width = Math.round(Math.min(MAX_SHEET, Math.min(w, (h * sheet.W) / sheet.H) * app.zoom() * Math.min(2, window.devicePixelRatio || 1)));
     const height = Math.round((width * sheet.H) / sheet.W);
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
@@ -183,9 +202,8 @@ export function sheetView(app) {
 
   /** Go d sheets on: select the first page of that sheet. */
   function turn(d) {
-    const pages = printing(), n = sheetOf(app.pages(), app.current(), per()) + d;
-    const first = pages[n * per()];
-    if (n >= 0 && first) app.select(app.pages().indexOf(first));
+    const { g, sides, n } = place(), to = sides[n + d];
+    if (to) app.select(app.pages().indexOf(printing()[firstPage(to) * g.per]));
   }
 
   // ---------------------------------------------------------------- full screen

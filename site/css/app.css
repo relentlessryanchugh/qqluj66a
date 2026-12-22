@@ -218,6 +218,14 @@ h1, h2, h3, .features h3 { font-family: "Space Grotesk", "Inter", sans-serif; }
 .sheet-margin { fill: none; stroke: var(--accent); opacity: .7; }
 .sheet-slot { fill: color-mix(in srgb, var(--ink) 8%, var(--card)); stroke: color-mix(in srgb, var(--ink) 35%, var(--card)); }
 .sheet-num { fill: var(--muted); }
+.sheet-foldline { stroke: var(--accent); }
+.booklet-how { margin: 12px 0 4px; }
+.booklet-how .seg { margin-top: 6px; }
+.fold-steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.fold-steps li { display: grid; grid-template-columns: 40px 1fr; gap: 10px; align-items: center; font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.fold-steps svg { width: 40px; height: 30px; fill: var(--card); stroke: var(--ink-2); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.fold-steps .dash { stroke-dasharray: 2 3; }
+.fold-steps .staple { stroke: var(--accent); stroke-width: 2.5; }
 .sheet-badge { fill: #fff; stroke: color-mix(in srgb, var(--ink) 45%, var(--card)); }
 .sheet-badge-num { fill: var(--ink); }
 .sheet-badge-num.plain { fill: var(--ink-2); }

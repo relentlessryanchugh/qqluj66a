@@ -1,4 +1,5 @@
 // Sheet geometry, render scale and encoder settings.
+import { BOOKLET_PRINT, paperSheets, printedSides } from "./booklet.js?v=3d4e70844c";
 
 export const MM = 2.83464567; // points per millimetre
 export const PAPER = {
@@ -175,8 +176,14 @@ export const PRINT_PRESETS = [
 export const DEFAULT_PRESET = "1s-full-landscape";
 const BY_ID = new Map(PRINT_PRESETS.map((p) => [p.id, p]));
 export const presetById = (id) => BY_ID.get(id) || null;
-/** The presets a filter pill shows: all of them, or those for one slide count. */
-export const presetsFor = (filter) => (filter === "all" ? PRINT_PRESETS : PRINT_PRESETS.filter((p) => String(p.slides) === filter));
+/** The presets a filter pill shows: all of them, or those for one slide count. A booklet page is always upright. */
+export const presetsFor = (filter, booklet = false) => PRINT_PRESETS.filter((p) => (filter === "all" || String(p.slides) === filter) && !(booklet && p.orientation === "landscape"));
+/** The preset most like p in the other orientation: the same count, then notes or not, note zones, box style and order. */
+export function twinPreset(p, orientation) {
+  if (p.orientation === orientation) return p;
+  const score = (q) => (q.hasNotes === p.hasNotes) * 8 + (q.noteZones.length === p.noteZones.length) * 4 + (q.boxStyle === p.boxStyle) * 2 + (q.order === p.order);
+  return PRINT_PRESETS.filter((q) => q.slides === p.slides && q.orientation === orientation).reduce((best, q) => (!best || score(q) > score(best) ? q : best), null);
+}
 
 /** A Custom rows × cols grid, numbered across or down. */
 export function customPreset(rows, cols, order, orientation) {
@@ -184,10 +191,11 @@ export function customPreset(rows, cols, order, orientation) {
   return { id: "custom", slides: rows * cols, badge: `${rows * cols}S`, name: `${rows} × ${cols} grid`, subtitle: "Custom", orientation, order: order === "vertical" ? "down" : "across", boxStyle: "none", ...g, align: { x: "center", y: "center" }, hasNotes: false, hasHeader: false, custom: true };
 }
 
-/** The preset some settings choose: a catalog preset, or the Custom grid. */
+/** The preset some settings choose: a catalog preset, or the Custom grid. In a booklet a landscape one gives way to its upright twin. */
 export function chosenPreset(s) {
-  if (s.presetId === "custom") return customPreset(s.rows, s.cols, s.order, s.orientation === "landscape" ? "landscape" : "portrait");
-  return presetById(s.presetId) || presetById(DEFAULT_PRESET);
+  if (s.presetId === "custom") return customPreset(s.rows, s.cols, s.order, s.orientation === "landscape" && !s.booklet ? "landscape" : "portrait");
+  const p = presetById(s.presetId) || presetById(DEFAULT_PRESET);
+  return s.booklet ? twinPreset(p, "portrait") : p;
 }
 
 /** A layout with a gap in mm between its slides, or as designed when there is none (null: automatic). */
@@ -198,10 +206,15 @@ function withGap(preset, gap, [W, H], marginMm) {
   return { ...preset, slideBoxes, cuts, noteZones: noteZones.length ? noteZones : preset.noteZones };
 }
 
-/** Everything the preview and the PDF writer need: the preset with its boxes, the sheet size and what is drawn on it. */
+/**
+ * Everything the preview and the PDF writer need: the preset with its boxes, the sheet size and what is drawn on it.
+ * booklet: false, or how it is printed. Then sheet is one booklet page, half of paper, the sheet that is printed.
+ */
 export function resolveLayout(s, preset = chosenPreset(s)) {
-  const sheet = sheetSize(s.paper, preset.orientation);
+  const booklet = s.booklet ? (BOOKLET_PRINT.includes(s.bookletPrint) ? s.bookletPrint : "both") : false;
+  const paper = sheetSize(s.paper, booklet ? "landscape" : preset.orientation), sheet = booklet ? [paper[0] / 2, paper[1]] : paper;
   return {
+    booklet, paper,
     preset: withGap(preset, s.gap, sheet, s.margin), per: preset.slides, sheet, marginMm: s.margin, paperStyle: s.paperStyle || "blank", separator: s.separator || "none",
     fill: NOTE_FILLS.includes(s.notesFillStyle) ? s.notesFillStyle : "ruled", header: s.showNotesHeader !== false, cutLines: !!s.cutLines,
     slideNums: s.slideNumbers ? { start: Number.isInteger(s.slideNumStart) ? s.slideNumStart : 1, corner: NUM_CORNERS.includes(s.slideNumPos) ? s.slideNumPos : "br", style: NUM_STYLES.includes(s.slideNumStyle) ? s.slideNumStyle : "pill" } : null,
@@ -326,14 +339,17 @@ export function roundedRectPath(w, h, r) {
   return `M ${r} 0 H ${w - r} A ${r} ${r} 0 0 1 ${w} ${r} V ${h - r} A ${r} ${r} 0 0 1 ${w - r} ${h} H ${r} A ${r} ${r} 0 0 1 0 ${h - r} V ${r} A ${r} ${r} 0 0 1 ${r} 0 Z`;
 }
 
-/** Slides per sheet → sheets and savings, as shown beside the download button. */
-export function paperSavings(activeSlides, slidesPerSheet, costPerPage, slots = activeSlides) {
+/** Slides per page → sheets and savings, as shown beside the download button. A booklet has four pages on a sheet. */
+export function paperSavings(activeSlides, slidesPerSheet, costPerPage, slots = activeSlides, booklet = false) {
   const per = Math.max(1, slidesPerSheet | 0);
-  const sheetsNeeded = Math.ceil(slots / per); // note pages take slots too, but are not slides that would have been printed
+  const pages = Math.ceil(slots / per); // note pages take slots too, but are not slides that would have been printed
+  const sheetsNeeded = paperSheets(pages, booklet);
   // a sheet per slide is what printing without HipedUp would take
   const sheetsSaved = Math.max(0, activeSlides - sheetsNeeded);
   const percentSaved = activeSlides > 0 ? Math.round((sheetsSaved / activeSlides) * 100) : 0;
-  return { sheetsNeeded, sheetsSaved, percentSaved, moneySaved: sheetsSaved * costPerPage };
+  // the price is for a printed side: a booklet saves more paper than print
+  const printsSaved = Math.max(0, activeSlides - printedSides(pages, booklet));
+  return { sheetsNeeded, sheetsSaved, percentSaved, printsSaved, moneySaved: printsSaved * costPerPage };
 }
 
 export function isMobileDevice() {

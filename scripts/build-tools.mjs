@@ -340,7 +340,7 @@ function homeSchema(src) {
   if (!faqHtml || !stepsHtml || !ldMatch) throw new Error("index.html: FAQ, steps or JSON-LD not found");
   const faq = [...faqHtml.matchAll(/<summary><h3>([\s\S]*?)<\/h3><\/summary><p>([\s\S]*?)<\/p>/g)].map(([, q, a]) => [plain(q), plain(a)]);
   const steps = [...stepsHtml.matchAll(/<li><h3>([\s\S]*?)<\/h3><p>([\s\S]*?)<\/p><\/li>/g)].map(([, n, t]) => [plain(n), plain(t)]);
-  if (faq.length !== 7 || steps.length !== 3) throw new Error(`index.html: expected 7 questions and 3 steps, found ${faq.length} and ${steps.length}`);
+  if (faq.length !== 8 || steps.length !== 3) throw new Error(`index.html: expected 8 questions and 3 steps, found ${faq.length} and ${steps.length}`);
   const ld = JSON.parse(ldMatch[1]);
   const about = ld["@graph"].find((n) => n["@type"] === "WebApplication"), [lede] = src.match(/(?<=<meta name="description" content=")[^"]+/);
   about.description = plain(lede); // the same words in both places
@@ -397,7 +397,7 @@ ${["/", "/tools/", ...TOOLS.filter((t) => t.slug).map(toolHref)].map((u) => `  <
 
 put("llms.txt", `# HipedUp
 
-> HipedUp (also typed Hyped Up or Hiped Up) is a set of free browser tools for students' PDFs. The flagship turns dark lecture slide PDFs into clean, white, ink-saving, print-ready pages with up to 9 slides on a sheet. Every tool processes files in the browser; nothing is uploaded.
+> HipedUp (also typed Hyped Up or Hiped Up) is a set of free browser tools for students' PDFs. The flagship turns dark lecture slide PDFs into clean, white, ink-saving, print-ready pages with up to 9 slides on a sheet, or into a fold-up booklet. Every tool processes files in the browser; nothing is uploaded.
 
 ## Tools
 

@@ -1,15 +1,15 @@
 // Saved setups: the built-in ones, the student's own, and their controls.
 // A setup is a named set of settings: style, layout, numbers and sharpness (not the price per page). Built-in ones
 // set only what their name promises; the student's own keep everything, in localStorage["setups.v1"].
-import { fromEnhancer } from "./old-settings.js?v=2da36b5454";
-import { sanitizeSettings } from "./settings.js?v=2da36b5454";
+import { fromEnhancer } from "./old-settings.js?v=3d4e70844c";
+import { sanitizeSettings } from "./settings.js?v=3d4e70844c";
 
 export const SETUP_KEY = "setups.v1";
 export const MAX_SETUPS = 20;
-const SETUP_FIELDS = ["filters", "invert", "preserve", "weight", "paper", "presetId", "rows", "cols", "orientation", "margin", "gap", "order", "dpi", "quality", "tune", "paperStyle", "separator", "cutLines", "pageNumbers", "pageNumberStyle", "notesFillStyle", "showNotesHeader", "slideNumbers", "slideNumStart", "slideNumPos", "slideNumStyle"];
+const SETUP_FIELDS = ["booklet", "bookletPrint", "filters", "invert", "preserve", "weight", "paper", "presetId", "rows", "cols", "orientation", "margin", "gap", "order", "dpi", "quality", "tune", "paperStyle", "separator", "cutLines", "pageNumbers", "pageNumberStyle", "notesFillStyle", "showNotesHeader", "slideNumbers", "slideNumStart", "slideNumPos", "slideNumStyle"];
 export const BUILT_IN_SETUPS = [
-  { id: "b:8up", name: "8-up revision", s: { filters: ["posterize", "grayscale"], invert: "auto", preserve: true, presetId: "8s-portrait-4x2", margin: 5, cutLines: false, pageNumbers: true, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "br" } },
-  { id: "b:3up", name: "3-up with ruled lines", s: { filters: ["posterize"], invert: "auto", preserve: true, presetId: "3s-wide-side-notes", notesFillStyle: "ruled", showNotesHeader: true, margin: 7.5, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "tl" } },
+  { id: "b:8up", name: "8-up revision", s: { filters: ["posterize", "grayscale"], invert: "auto", preserve: true, booklet: false, presetId: "8s-portrait-4x2", margin: 5, cutLines: false, pageNumbers: true, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "br" } },
+  { id: "b:3up", name: "3-up with ruled lines", s: { filters: ["posterize"], invert: "auto", preserve: true, booklet: false, presetId: "3s-wide-side-notes", notesFillStyle: "ruled", showNotesHeader: true, margin: 7.5, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "tl" } },
   { id: "b:ink", name: "Max ink saving", s: { filters: ["posterize", "grayscale", "threshold"], invert: "auto", preserve: true, weight: "fine" } },
 ];
 
