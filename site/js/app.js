@@ -1,21 +1,22 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=984a3af713";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=984a3af713";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=984a3af713";
-import { keptFor } from "./preserve.js?v=984a3af713";
-import { keepControls } from "./preserve-ui.js?v=984a3af713";
-import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=984a3af713";
-import { setupControls } from "./setups.js?v=984a3af713";
-import { addedText, blankPages } from "./blank-pages.js?v=984a3af713";
-import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=984a3af713";
-import { inkControls } from "./ink-ui.js?v=984a3af713";
-import { paperSheets } from "./booklet.js?v=984a3af713";
-import { bindBooklet, bookletNodes, syncBooklet } from "./booklet-ui.js?v=984a3af713";
-import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=984a3af713";
-import { sheetView } from "./sheet-view.js?v=984a3af713";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=984a3af713";
-import { track } from "./analytics.js?v=984a3af713";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=984a3af713";
-import { PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi, twinPreset } from "./layout.js?v=984a3af713";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=7a88f67352";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=7a88f67352";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=7a88f67352";
+import { keptFor } from "./preserve.js?v=7a88f67352";
+import { keepControls } from "./preserve-ui.js?v=7a88f67352";
+import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=7a88f67352";
+import { setupControls } from "./setups.js?v=7a88f67352";
+import { addedText, blankPages } from "./blank-pages.js?v=7a88f67352";
+import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=7a88f67352";
+import { inkControls } from "./ink-ui.js?v=7a88f67352";
+import { paperSheets } from "./booklet.js?v=7a88f67352";
+import { bindBooklet, syncBooklet } from "./booklet-ui.js?v=7a88f67352";
+import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=7a88f67352";
+import { sheetView } from "./sheet-view.js?v=7a88f67352";
+import { workspaceUi } from "./workspace-ui.js?v=7a88f67352";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=7a88f67352";
+import { track } from "./analytics.js?v=7a88f67352";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=7a88f67352";
+import { PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi, twinPreset } from "./layout.js?v=7a88f67352";
 
 const $ = (sel) => document.querySelector(sel);
 const INVERT_HINTS = {
@@ -157,8 +158,12 @@ const thumbObserver = new IntersectionObserver((entries) => {
 
 let dragKey = null;
 const clearDropMarks = () => document.querySelectorAll(".drop-before, .drop-after").forEach((n) => n.classList.remove("drop-before", "drop-after"));
-/** Dropping on the right half of a thumbnail puts the page after it (so the last slot is reachable). */
-const dropsAfter = (ev, li) => { const r = li.getBoundingClientRect(); return ev.clientX > r.left + r.width / 2; };
+/** Dropping on the right (or lower) half of a thumbnail puts the page after it (so the last slot is reachable). */
+const dropsAfter = (ev, li) => {
+  const r = li.getBoundingClientRect(), list = li.parentElement, column = list.clientWidth < r.width * 2; // one page to a row: above or below
+  list.classList.toggle("column", column);
+  return column ? ev.clientY > r.top + r.height / 2 : ev.clientX > r.left + r.width / 2;
+};
 function renderThumbs() {
   const ol = $("#thumbs");
   thumbObserver.disconnect(); // the old list items are about to be replaced
@@ -419,14 +424,14 @@ async function updatePreview() {
 }
 
 /** A page as it prints, for the sheet view: what updatePreview does, without keeping anything. */
-async function printedPage(page, width, signal) {
+async function printedPage(page, width, signal, closeUp = true) {
   const { ctx, canvas, imageBoxes } = await renderPage(page.source, page.index, { width, images: true });
   const base = ctx.getImageData(0, 0, canvas.width, canvas.height);
   canvas.width = canvas.height = 0;
   const found = await keptOn(page);
   signal.throwIfAborted();
   const msg = filterMessage(page, state.settings.filters, base.width, found, imageBoxes);
-  const showInk = page === curPage() && inkUi.before(page.key, base, found?.regions);
+  const showInk = closeUp && page === curPage() && inkUi.before(page.key, base, found?.regions);
   const img = needsWork(msg) ? await pool.run(base, msg, { signal, transfer: true }) : base;
   if (showInk && page === curPage()) showInk(img);
   if (img.maskShifts && storeShifts(page.key, msg.masks, img.maskShifts)) drawThumbMasks(page);
@@ -448,11 +453,10 @@ function paintPreview(img) {
 }
 
 const stageCanvas = () => $(sheetUi.on ? "#sheet-canvas" : "#preview");
-/** The room the stage has for a page or sheet. On a phone a sheet takes the full width, however tall that makes it. */
+/** The room the stage has for a page or sheet, inside its padding. */
 function stageRoom() {
-  const wrap = $("#canvas-wrap"), pad = 2 * parseFloat(getComputedStyle(wrap).paddingLeft), h = wrap.clientHeight - pad;
-  const tall = sheetUi.on && !sheetUi.full && matchMedia("(max-width: 860px)").matches;
-  return { w: wrap.clientWidth - pad, h: h > 120 && !tall ? h : Infinity };
+  const wrap = $("#canvas-wrap"), css = getComputedStyle(wrap), pad = (a, b) => parseFloat(css[a]) + parseFloat(css[b]);
+  return { w: Math.max(60, wrap.clientWidth - pad("paddingLeft", "paddingRight")), h: Math.max(60, wrap.clientHeight - pad("paddingTop", "paddingBottom")) };
 }
 /** Scale the canvas on the stage (CSS size) to fit without cropping, times the zoom. */
 function fitPreview() {
@@ -634,8 +638,15 @@ function bindControls() {
     if (e.key === "ArrowRight") turnPage(1);
     if (e.key === "ArrowLeft") turnPage(-1);
   });
-  let resizeTimer = 0;
-  window.addEventListener("resize", () => { fitPreview(); clearTimeout(resizeTimer); resizeTimer = setTimeout(schedulePreview, 200); });
+  // the stage changes size with the window, the phone's tray and the bars above and below it
+  let resizeTimer = 0, first = true;
+  new ResizeObserver(([e]) => {
+    if (!e.contentRect.width) return;
+    fitPreview();
+    clearTimeout(resizeTimer);
+    if (!first) resizeTimer = setTimeout(schedulePreview, 200); // drawn again, sharp at the new size
+    first = false;
+  }).observe($(".stage-view"));
 }
 
 // ------------------------------------------------------------------ undo / redo (page edits, zones, logo masks)
@@ -853,6 +864,11 @@ const sheetUi = sheetView({
     setZoom(1);
     updatePageLabel();
   },
+});
+
+workspaceUi({
+  sheet: (on) => sheetUi.show(on), onSheet: () => sheetUi.on, full: () => sheetUi.full, picture: (c) => sheetUi.picture(c),
+  opened(name) { if (name === "layout") { revealCard($('#preset-track [aria-checked="true"]')); syncCarouselNav(); } }, // the strip has no size while its group is closed
 });
 
 /** Click to protect: find the picture or diagram under (fx, fy) on the page as rendered for the preview. */
@@ -1514,10 +1530,6 @@ function drawSheetPreview() {
   const aspect = deckAspect();
   const included = state.pages.filter((p) => p.include);
   renderPresetCarousel(aspect);
-  const svg = $("#sheet-svg");
-  svg.setAttribute("viewBox", `-6 -6 ${g.paper[0] + 12} ${g.paper[1] + 12}`);
-  svg.replaceChildren(...(g.booklet ? bookletNodes(g, aspect, included.length) : sheetNodes(g, aspect)));
-  svg.setAttribute("aria-label", `Sheet layout preview: ${g.booklet ? "booklet, " : ""}${g.preset.name}${g.preset.hasNotes ? `, ${g.fill === "blank" ? "blank" : g.fill === "dots" ? "dot grid" : "ruled"} note space` : ""}`);
   const pages = Math.ceil(included.length / g.per), sheets = paperSheets(pages, g.booklet);
   const slides = included.filter((p) => !p.blank).length;
   const what = `${slides} slide${slides === 1 ? "" : "s"}${addedText(included)}`;

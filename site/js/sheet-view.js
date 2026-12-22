@@ -1,8 +1,8 @@
 // Sheet view: the printed sheet itself on the stage, slides and all, with full screen. Everything on it comes from the
 // same shapes and places as the PDF (layout.js, sheet-styles.js); the slides are processed like the slide preview.
-import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=984a3af713";
-import { firstPage, moved, printSides, sideWith } from "./booklet.js?v=984a3af713";
-import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=984a3af713";
+import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=7a88f67352";
+import { firstPage, moved, printSides, sideWith } from "./booklet.js?v=7a88f67352";
+import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=7a88f67352";
 
 const phone = isMobileDevice();
 
@@ -72,11 +72,35 @@ const MAX_SLIDE = phone ? 900 : 1800; // slides are processed at their size in t
 const MAX_SHEET = phone ? 1800 : 2800; // pixels across the drawn sheet
 const KEEP_BYTES = (phone ? 20 : 48) * 1048576; // processed slides kept besides the ones on screen
 
+/** Draw a composed sheet on a canvas. slide(page): its picture, or nothing while it is not ready. */
+function paintSheet(canvas, sheet, slide) {
+  const ctx = canvas.getContext("2d"), { W, H } = sheet, k = canvas.width / W;
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.imageSmoothingQuality = "high";
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, W, H);
+  paintShapes(ctx, sheet.under, H);
+  for (const { page, pl, r, over } of sheet.slots) {
+    const img = slide(page), y = H - pl.y - pl.height;
+    if (!page.blank) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(pl.x, y, pl.width, pl.height, r);
+      ctx.fillStyle = img ? "#fff" : "#ececef"; // grey until the slide is ready
+      ctx.fill();
+      if (img) { if (r) ctx.clip(); ctx.drawImage(img, pl.x, y, pl.width, pl.height); }
+      ctx.restore();
+    }
+    paintShapes(ctx, over, H);
+  }
+  paintShapes(ctx, sheet.over, H);
+}
+
 /**
  * app: {
  *   pages(), current(): all pages and the index of the selected one; settings(); select(i): select a page
  *   look(page): text that changes whenever the page would print differently
- *   print(page, width, signal): the page as it prints, as ImageData
+ *   print(page, width, signal, closeUp): the page as it prints, as ImageData; closeUp: also show it in the ink close-up
  *   room(): { w, h } the stage has; zoom(); fit(): size the canvas; changed(on): the view was switched
  * }
  * The sheet shown is always the one the selected page is on.
@@ -92,27 +116,22 @@ export function sheetView(app) {
   }
   const isFull = () => document.fullscreenElement === stage || stage.classList.contains("fill");
 
-  function paint() {
-    const ctx = canvas.getContext("2d"), { W, H } = sheet, k = canvas.width / W;
-    ctx.setTransform(k, 0, 0, k, 0, 0);
-    ctx.imageSmoothingQuality = "high";
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, W, H);
-    paintShapes(ctx, sheet.under, H);
-    for (const { page, pl, r, over } of sheet.slots) {
-      const img = done.get(page.key)?.canvas, y = H - pl.y - pl.height;
-      if (!page.blank) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(pl.x, y, pl.width, pl.height, r);
-        ctx.fillStyle = img ? "#fff" : "#ececef"; // grey until the slide is ready
-        ctx.fill();
-        if (img) { if (r) ctx.clip(); ctx.drawImage(img, pl.x, y, pl.width, pl.height); }
-        ctx.restore();
-      }
-      paintShapes(ctx, over, H);
+  const paint = () => paintSheet(canvas, sheet, (page) => done.get(page.key)?.canvas);
+  /** The first printed side, small, for the picture shown when the PDF is ready. */
+  async function picture(c) {
+    const first = composeSheet(printing(), app.settings(), 0), ready = new Map(), { signal } = new AbortController();
+    const wide = first.W > first.H;
+    c.width = wide ? 640 : 420;
+    c.height = Math.round((c.width * first.H) / first.W);
+    paintSheet(c, first, () => null);
+    for (const { page, pl } of first.slots) {
+      if (page.blank) continue;
+      const img = await app.print(page, Math.max(120, Math.round((pl.width / first.W) * c.width)), signal, false), part = document.createElement("canvas");
+      part.width = img.width; part.height = img.height;
+      part.getContext("2d").putImageData(img, 0, 0);
+      ready.set(page.key, part);
+      paintSheet(c, first, (p) => ready.get(p.key));
     }
-    paintShapes(ctx, sheet.over, H);
   }
 
   function label() {
@@ -248,5 +267,5 @@ export function sheetView(app) {
   wrap.addEventListener("pointermove", (ev) => { if (on) canvas.classList.toggle("over", !!slotAt(ev)); });
   for (const b of document.querySelectorAll("#view-seg [data-view]")) b.onclick = () => show(b.dataset.view === "sheet");
 
-  return { get on() { return on; }, get full() { return isFull(); }, show, draw, label, turn };
+  return { get on() { return on; }, get full() { return isFull(); }, show, draw, label, turn, picture };
 }

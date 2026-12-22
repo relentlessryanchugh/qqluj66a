@@ -6,6 +6,7 @@
 .topnav a:hover { color: var(--ink); background: var(--accent-soft); }
 .topnav a[aria-current="page"] { color: var(--ink); background: var(--accent-soft); }
 @media (max-width: 620px) { .topnav { margin-left: 6px; } .topnav a { padding: 0 8px; font-size: 14px; } .topbar .privacy-pill { display: none; } }
+@media (max-width: 374px) { .topbar { padding-inline: 8px; } .topnav { margin-left: 0; } .topnav a { padding: 0 6px; font-size: 13px; } }
 
 /* tool cards (hub + homepage + related) */
 .tool-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }

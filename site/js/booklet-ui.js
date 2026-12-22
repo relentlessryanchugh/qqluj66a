@@ -1,7 +1,6 @@
-// Booklet printing on the page: the switch, how it will be printed, the drawing of the first sheet, and the steps
+// Booklet printing on the page: the switch, how it will be printed, and the steps
 // to print, fold and staple it. Which page goes where is worked out in booklet.js.
-import { BOOKLET_PRINT, THICK_BOOKLET, paperSheets, printSides, printedSides } from "./booklet.js?v=984a3af713";
-import { sheetNodes, svgEl } from "./sheet-ui.js?v=984a3af713";
+import { BOOKLET_PRINT, THICK_BOOKLET, paperSheets, printedSides } from "./booklet.js?v=7a88f67352";
 
 const $ = (sel) => document.querySelector(sel);
 const steps = () => document.querySelectorAll("#booklet-print [data-print]");
@@ -31,15 +30,4 @@ export function syncBooklet(s, n) {
   $("#fold-staple").hidden = sheets < 2;
   $("#fold-thick").hidden = sheets <= THICK_BOOKLET;
   $("#fold-thick").textContent = `${sheets} sheets are hard to fold together. Put more slides on a page, or print the slides as two booklets.`;
-}
-
-/** The front of the first sheet: the cover on the right and the back of the booklet on the left. slides: how many print. */
-export function bookletNodes(g, aspect, slides) {
-  const [W, H] = g.paper, pages = Math.max(1, Math.ceil(slides / g.per)), [front] = printSides(pages, g);
-  const halves = front.halves.map(({ page, x }) => {
-    const half = svgEl("g", { transform: `translate(${x} 0)` });
-    half.append(...sheetNodes(g, aspect, page === null ? { empty: true } : { first: page * g.per, count: slides ? Math.min(g.per, slides - page * g.per) : g.per }));
-    return half;
-  });
-  return [...halves, svgEl("line", { class: "sheet-foldline", x1: W / 2, y1: 0, x2: W / 2, y2: H, "stroke-width": 1.5, "stroke-dasharray": "2 5", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" })];
 }

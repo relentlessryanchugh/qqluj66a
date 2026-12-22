@@ -94,8 +94,6 @@ symbol .mark path { fill: none; stroke: #fff; stroke-width: 2.2px; stroke-linejo
 .fit-say p { max-width: 32em; margin: 0; color: var(--ink-2); }
 .desk { display: grid; place-items: center; height: clamp(400px, 46vw, 560px); padding: clamp(20px, 3vw, 40px); border-radius: 26px; background: var(--pop); }
 .landing .fit-saving { color: var(--ink); font: 700 22px/1.25 "Space Grotesk", "Inter", sans-serif; }
-.ctl { display: grid; gap: 7px; }
-.ctl > span { font-size: 14px; font-weight: 600; color: var(--ink-2); }
 
 /* what changes */
 .landing .features { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(18px, 2.5vw, 36px); margin: 28px 0; }
