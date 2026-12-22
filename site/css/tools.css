@@ -47,7 +47,7 @@
 body.tool-active .tool-hero { max-width: none; margin-bottom: 18px; }
 body.tool-active .tool-hero p, body.tool-active .crumbs { display: none; }
 body.tool-active .tool-hero .tile { width: 44px; height: 44px; grid-row: auto; }
-.tool-app .dropzone { max-width: 760px; }
+.tool-app .dropzone { max-width: 760px; text-align: center; }
 .tool-app #load-error { text-align: center; }
 .dragging-files .work-main { outline: 2px dashed var(--accent); outline-offset: 4px; }
 

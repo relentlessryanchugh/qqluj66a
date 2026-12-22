@@ -1,6 +1,6 @@
 // Booklet printing on the page: the switch, how it will be printed, and the steps
 // to print, fold and staple it. Which page goes where is worked out in booklet.js.
-import { BOOKLET_PRINT, THICK_BOOKLET, paperSheets, printedSides } from "./booklet.js?v=f2d057716d";
+import { BOOKLET_PRINT, THICK_BOOKLET, paperSheets, printedSides } from "./booklet.js?v=969a6d82d1";
 
 const $ = (sel) => document.querySelector(sel);
 const steps = () => document.querySelectorAll("#booklet-print [data-print]");

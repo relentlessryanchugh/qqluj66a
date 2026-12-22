@@ -1,6 +1,6 @@
 // The print page around the stage: its settings in groups, one open at a time. On a wide screen the groups are tabs
 // above a column; on a phone they are tabs at the bottom that open a tray under the page preview.
-import { slidingPill } from "./pill.js?v=f2d057716d";
+import { slidingPill } from "./pill.js?v=969a6d82d1";
 
 const $ = (sel) => document.querySelector(sel);
 const phone = matchMedia("(max-width: 900px)");
