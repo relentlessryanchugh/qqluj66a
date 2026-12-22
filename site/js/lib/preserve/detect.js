@@ -8,8 +8,8 @@
 //      shading and edge directions; high-scoring cells that touch become photos, illustrations or cards;
 //   3. outside those, what the ink encloses tells drawings (round or odd shapes), frames and tables (rectangles)
 //      from handwriting, which encloses nothing larger than the inside of a letter.
-import { PRESERVE_CONFIG } from "./config.js?v=3d4e70844c";
-import { boxArea, isFlattened, overlap } from "./structure.js?v=3d4e70844c";
+import { PRESERVE_CONFIG } from "./config.js?v=3813c35b75";
+import { boxArea, isFlattened, overlap } from "./structure.js?v=3813c35b75";
 
 const luminance = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 const diff = (px, i, r, g, b) => Math.max(Math.abs(px[i] - r), Math.abs(px[i + 1] - g), Math.abs(px[i + 2] - b));

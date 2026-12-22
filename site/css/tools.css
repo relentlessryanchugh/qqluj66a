@@ -2,10 +2,10 @@
 
 /* nav */
 .topnav { display: flex; align-items: center; gap: 4px; margin-right: auto; margin-left: 18px; }
-.topnav a { color: #c9cac2; text-decoration: none; font-size: 14px; font-weight: 500; padding: 7px 12px; border-radius: 9px; }
-.topnav a:hover { color: #fff; background: rgba(255, 255, 255, .06); }
-.topnav a[aria-current="page"] { color: var(--lime); background: rgba(198, 255, 61, .1); }
-@media (max-width: 620px) { .topnav { margin-left: 6px; } .topnav a { padding: 6px 8px; font-size: 13px; } .topbar .privacy-pill { display: none; } }
+.topnav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-2); text-decoration: none; font-size: 15px; font-weight: 600; padding: 0 12px; border-radius: 10px; white-space: nowrap; }
+.topnav a:hover { color: var(--ink); background: var(--accent-soft); }
+.topnav a[aria-current="page"] { color: var(--ink); background: var(--accent-soft); }
+@media (max-width: 620px) { .topnav { margin-left: 6px; } .topnav a { padding: 0 8px; font-size: 14px; } .topbar .privacy-pill { display: none; } }
 
 /* tool cards (hub + homepage + related) */
 .tool-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
@@ -15,9 +15,8 @@
 .tool-card p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.45; }
 .tool-card .go { margin-top: auto; padding-top: 6px; font-size: 13px; font-weight: 600; color: var(--accent-ink); }
 .tool-card .badge { position: absolute; top: 14px; right: 14px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: var(--cta-bg); color: var(--cta-fg); padding: 3px 8px; border-radius: 99px; }
-.tile { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; background: var(--hype-ink); color: var(--lime); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); flex: none; }
+.tile { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; background: var(--accent-soft); color: var(--accent-ink); flex: none; }
 .tile svg { width: 24px; height: 24px; }
-.tile.image { background: linear-gradient(135deg, #1b1b24, #2a2340); }
 .tool-card.hidden { display: none; }
 
 .hub { max-width: 1120px; margin: 0 auto; padding: 48px 22px 40px; width: 100%; }
@@ -63,14 +62,14 @@ body.tool-active .tool-hero .tile { width: 44px; height: 44px; grid-row: auto; }
 .opt small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .opt input[type="text"], .opt input[type="number"], .opt select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); width: 100%; }
 .opt input[type="range"] { accent-color: var(--accent); width: 100%; }
-.opt input.invalid { border-color: #d23a2a; }
-.opt .err { color: #d23a2a; font-size: 12px; }
+.opt input.invalid { border-color: var(--bad); }
+.opt .err { color: var(--bad); font-size: 12px; }
 .opt-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .checkline { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin: 8px 0; cursor: pointer; }
 .checkline input { width: 17px; height: 17px; accent-color: var(--accent); }
 .segs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 11px; padding: 3px; }
 .segs button { border: 0; background: none; padding: 7px 6px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; color: var(--ink-2); }
-.segs button[aria-checked="true"], .segs button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); font-weight: 600; }
+.segs button[aria-checked="true"], .segs button[aria-selected="true"] { background: var(--cta-bg); color: var(--cta-fg); font-weight: 600; }
 .cards-choice { display: grid; gap: 8px; }
 .choice { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: start; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; background: var(--card); }
 .choice input { margin-top: 3px; accent-color: var(--accent); width: 16px; height: 16px; }
@@ -120,7 +119,7 @@ body.tool-active .tool-hero .tile { width: 44px; height: 44px; grid-row: auto; }
 .fcard .name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fcard .meta { font-size: 12px; color: var(--muted); }
 .fcard input { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 12.5px; }
-.fcard input.invalid { border-color: #d23a2a; }
+.fcard input.invalid { border-color: var(--bad); }
 .fcard .x { position: absolute; top: 8px; right: 8px; }
 .fcard .order { position: absolute; top: 8px; left: 8px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 99px; background: var(--cta-bg); color: var(--cta-fg); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
 .fcard .size-out { font-size: 12.5px; font-weight: 600; color: var(--ok); }
@@ -159,11 +158,12 @@ body.tool-active .tool-hero .tile { width: 44px; height: 44px; grid-row: auto; }
 /* sections below the tool */
 .tool-info { max-width: 980px; margin: 0 auto; }
 .related { margin-top: 8px; }
-.site-footer { border-top: 1px solid var(--line); padding: 30px 22px 36px; margin-top: 40px; }
-.site-footer .inner { max-width: 1120px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 18px 40px; justify-content: space-between; font-size: 14px; color: var(--muted); }
+.site-footer { background: var(--hype-ink); padding: 32px 22px 36px; margin-top: 40px; }
+.site-footer .inner { max-width: 1120px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 18px 40px; justify-content: space-between; font-size: 14px; color: #c5c0d6; }
 .site-footer nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
-.site-footer a { color: var(--ink-2); text-decoration: none; }
-.site-footer a:hover { color: var(--accent-ink); }
+.site-footer a { color: #f3f1fa; text-decoration: none; }
+.site-footer a:hover { text-decoration: underline; }
+.site-footer a:focus-visible { outline-color: #B5A2FF; }
 
 @media (max-width: 900px) {
   .work { grid-template-columns: 1fr; }

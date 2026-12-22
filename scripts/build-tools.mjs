@@ -35,7 +35,7 @@ const footer = () => `<footer class="site-footer">
     </div>
   </footer>`;
 
-const tile = (t) => `<span class="tile${t.category === "image" ? " image" : ""}">${ICONS[t.icon]}</span>`;
+const tile = (t) => `<span class="tile">${ICONS[t.icon]}</span>`;
 const card = (t, { heading = "h3" } = {}) => `<li><a class="tool-card" href="${toolHref(t)}" data-cat="${t.category}" data-name="${esc(`${t.name} ${t.short}`.toLowerCase())}">
         ${t.badge ? `<span class="badge">${esc(t.badge)}</span>` : ""}${tile(t)}
         <${heading}>${esc(t.name)}</${heading}>
@@ -56,7 +56,8 @@ function head({ title, description, url, schema, extraCss = true }) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}">
-  <meta name="theme-color" content="#0E0E12">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1e1a2c" media="(prefers-color-scheme: dark)">
   <meta property="og:site_name" content="HipedUp">
   <meta property="og:title" content="${esc(title.replace(/ \| HipedUp$/, ""))}">
   <meta property="og:description" content="${esc(description)}">
