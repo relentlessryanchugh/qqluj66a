@@ -1,6 +1,8 @@
 // Keep diagrams, the pixel side: what happens to the parts of a slide the detector (lib/preserve/) wants kept, plus the
 // clean-up and ink weight that must leave them alone. Pure functions on RGBA pixels, run by filters.js in the worker.
 
+import { SOLID } from "./cutout.js?v=0f5d227ccd";
+
 /** Ink weight: the threshold window of Black & White, and by how much strokes grow in each kind of style. */
 export const WEIGHTS = { fine: { window: 22, grow: -1, bwGrow: 0 }, standard: { window: 34, grow: 0, bwGrow: 0 }, bold: { window: 48, grow: 1, bwGrow: 1 } };
 export const REFERENCE_WIDTH = 1600; // pixels across one slide on A4 at about 200 DPI: lengths in pixels are meant at this width
@@ -58,14 +60,14 @@ export function refineKeep(keep, orig, inked, w, h, regions) {
     const marks = strayMarks(inked, orig, w, b, h), bw = b.x1 - b.x0;
     for (let y = b.y0; y < b.y1; y++) for (let x = b.x0; x < b.x1; x++) {
       const j = y * w + x, m = marks[(y - b.y0) * bw + x - b.x0];
-      if (!m) continue;
+      if (!m || keep[j] >= SOLID) continue;
       const own = pixelBox(r, w, h);
       if (part[j] !== id && (x < own.x0 || y < own.y0 || x >= own.x1 || y >= own.y1)) continue;
       stray[j] = 1;
       if (m === 2) white[j] = 1;
     }
   });
-  for (let j = 0; j < w * h; j++) if (keep[j] && (!part[j] || stray[j])) keep[j] = 0;
+  for (let j = 0; j < w * h; j++) if (keep[j] && keep[j] < SOLID && (!part[j] || stray[j])) keep[j] = 0;
   return white;
 }
 

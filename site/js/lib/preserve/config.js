@@ -3,7 +3,7 @@
 // pixels of the small copy the page is analysed at.
 export const ANALYSIS_WIDTH = 400;
 /** Part of the result cache key: raise it whenever a change here or in detect.js changes results. */
-export const DETECTOR_VERSION = 3;
+export const DETECTOR_VERSION = 4;
 
 export const PRESERVE_CONFIG = Object.freeze({
   // background
@@ -24,6 +24,11 @@ export const PRESERVE_CONFIG = Object.freeze({
   visualScore: 0.42,      // a cell scoring this is visual; a solid cell below it can only extend a region
   minVisualCells: 4,      // visual cells a region needs...
   minVisualShare: 0.22,   // ...and their share of its solid cells (a bold flat heading has almost none)
+  bodyCore: 5,            // px: a picture on a dark page has bodies more than twice this thick...
+  minCore: 0.045,         // ...in this share of its box; big lettering and close lines of text have none
+  cardCore: 0.2,          // a flat fill needs this much: bright block letters have less
+  darkPanel: 0.15,        // a flat fill darker than this on a dark page is part of the slide's design
+  coverArt: 0.6,          // on a dark page, an illustration this large is the cover slide itself
   photoFill: 0.8,         // a region filling this much of its own box is a photo, a looser one an illustration
 
   // cards: pasted pages, question boxes and tables with their own flat fill

@@ -1,7 +1,7 @@
 // Compress PDF: drop unreachable objects, pack objects into streams, and recompress images.
 // Text and vector drawings are never touched except at "max", which rebuilds pages as images.
 import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream } from "../../vendor/pdf-lib.esm.min.js";
-import { $, el, ICON, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, setupIntake, showError, showWorkspace } from "./kit.js?v=3d4e70844c";
+import { $, el, ICON, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, setupIntake, showError, showWorkspace } from "./kit.js?v=0f5d227ccd";
 
 let files = []; // { src, out?: Uint8Array, kept?: bool }
 const panel = actionPanel();
