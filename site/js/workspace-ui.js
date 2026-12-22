@@ -1,15 +1,18 @@
 // The print page around the stage: its settings in groups, one open at a time. On a wide screen the groups are tabs
 // above a column; on a phone they are tabs at the bottom that open a tray under the page preview.
-import { slidingPill } from "./pill.js?v=7a88f67352";
+import { slidingPill } from "./pill.js?v=f2d057716d";
 
 const $ = (sel) => document.querySelector(sel);
 const phone = matchMedia("(max-width: 900px)");
 /** What the stage shows when a group is opened: the settings that change a slide, or the ones that change the sheet. */
 const VIEW = { style: "slide", clean: "slide", layout: "sheet" };
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const TRAY = 0.42; // of the window's height, at most
 
 /**
- * app: { sheet(on): show the sheet or the slide, onSheet(), full(): the stage fills the screen, opened(name): this group is on screen now }
+ * app: { sheet(on): show the sheet or the slide, onSheet(), full(): the stage fills the screen, opened(name): this group is on screen now,
+ *   picture(canvas): draw the first printed sheet, small }
+ * Returns { finished(): the PDF was saved }.
  */
 export function workspaceUi(app) {
   const root = $("#workspace"), holder = $("#panels"), tabs = [...$("#ws-tabs").children], panels = [...holder.children];
@@ -55,6 +58,38 @@ export function workspaceUi(app) {
     setTimeout(() => $(job.id === "logo-btn" ? "#logo-done" : "#edit-done").focus({ preventScroll: true }));
   }, true);
 
+  // ---------------------------------------------------------------- a page grows from its thumbnail onto the stage
+  let flying = null;
+  $("#thumbs").addEventListener("click", (e) => {
+    const li = e.target.closest(".thumb"), from = li?.querySelector("canvas");
+    if (!from?.width || li.classList.contains("current") || e.target.closest("input, button") || calm.matches || app.onSheet()) return;
+    const a = from.getBoundingClientRect(), wrap = $("#canvas-wrap"), z = wrap.getBoundingClientRect(), css = getComputedStyle(wrap);
+    const side = parseFloat(css.paddingLeft), top = parseFloat(css.paddingTop), room = z.height - top - parseFloat(css.paddingBottom);
+    const k = Math.min((z.width - 2 * side) / a.width, room / a.height), w = a.width * k, h = a.height * k, x = z.x + (z.width - w) / 2, y = z.y + top + (room - h) / 2;
+    flying?.remove();
+    const copy = flying = document.createElement("canvas");
+    copy.width = from.width; copy.height = from.height;
+    copy.getContext("2d").drawImage(from, 0, 0);
+    copy.className = "flying";
+    copy.setAttribute("aria-hidden", "true");
+    Object.assign(copy.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+    document.body.append(copy);
+    // the dark slide lands and fades, and the page as it prints is under it
+    copy.animate([{ transform: `translate(${a.x - x}px, ${a.y - y}px) scale(${1 / k})`, easing: "cubic-bezier(.22, .9, .3, 1)" }, { transform: "none", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 0 }], { duration: 620 })
+      .finished.catch(() => {}).then(() => copy.remove());
+  }, true);
+
+  // ---------------------------------------------------------------- the PDF is ready
+  const dialog = $("#done"), report = ["#export-result", "#saved-card", "#after-export"].map($);
+  function finished() {
+    if (!dialog.showModal || dialog.open) return; // an old browser shows the report under the button
+    $("#done-body").append(...report);
+    app.picture($("#done-sheet")).catch((err) => console.error("The picture of the sheet could not be drawn", err));
+    dialog.showModal();
+  }
+  dialog.addEventListener("close", () => $("#export").append(...report));
+  $("#done-close").onclick = () => dialog.close();
+
   for (const group of root.querySelectorAll(".seg:not(.editor .seg)")) slidingPill(group);
   const size = new ResizeObserver(fit);
   for (const p of panels) size.observe(p); // a group grows when one of its lists opens
@@ -62,4 +97,5 @@ export function workspaceUi(app) {
   const settle = () => show(phone.matches ? "" : VIEW[open] || open === "more" ? open : "style", { view: false });
   phone.addEventListener("change", settle);
   settle();
+  return { finished };
 }

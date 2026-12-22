@@ -1,8 +1,8 @@
 // Sheet view: the printed sheet itself on the stage, slides and all, with full screen. Everything on it comes from the
 // same shapes and places as the PDF (layout.js, sheet-styles.js); the slides are processed like the slide preview.
-import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=7a88f67352";
-import { firstPage, moved, printSides, sideWith } from "./booklet.js?v=7a88f67352";
-import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=7a88f67352";
+import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=f2d057716d";
+import { firstPage, moved, printSides, sideWith } from "./booklet.js?v=f2d057716d";
+import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=f2d057716d";
 
 const phone = isMobileDevice();
 
@@ -120,17 +120,22 @@ export function sheetView(app) {
   /** The first printed side, small, for the picture shown when the PDF is ready. */
   async function picture(c) {
     const first = composeSheet(printing(), app.settings(), 0), ready = new Map(), { signal } = new AbortController();
+    const slide = (p) => (ready.get(p.key)?.width ? ready.get(p.key) : null); // the stage may let one go meanwhile
     const wide = first.W > first.H;
     c.width = wide ? 640 : 420;
     c.height = Math.round((c.width * first.H) / first.W);
-    paintSheet(c, first, () => null);
+    for (const { page } of first.slots) { // the ones the stage has drawn already
+      const had = done.get(page.key);
+      if (had?.look.endsWith(` ${app.look(page)}`)) ready.set(page.key, had.canvas);
+    }
+    paintSheet(c, first, slide);
     for (const { page, pl } of first.slots) {
-      if (page.blank) continue;
+      if (page.blank || ready.has(page.key)) continue;
       const img = await app.print(page, Math.max(120, Math.round((pl.width / first.W) * c.width)), signal, false), part = document.createElement("canvas");
       part.width = img.width; part.height = img.height;
       part.getContext("2d").putImageData(img, 0, 0);
       ready.set(page.key, part);
-      paintSheet(c, first, (p) => ready.get(p.key));
+      paintSheet(c, first, slide);
     }
   }
 

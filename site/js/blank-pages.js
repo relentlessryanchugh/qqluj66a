@@ -2,8 +2,8 @@
 // A note page prints in the sheet's note style (blank, ruled lines or a dot grid) and is not counted as a slide. A blank
 // slide is an empty place: the sheet's own paper shows, with the border and number every slide gets. Pages are only
 // kept for this session, like zones; the export draws them as vectors (engine.js).
-import { chosenPreset, notePageDecor, placeOnSheet, resolveLayout, slotDecor } from "./layout.js?v=7a88f67352";
-import { paperShapes } from "./sheet-styles.js?v=7a88f67352";
+import { chosenPreset, notePageDecor, placeOnSheet, resolveLayout, slotDecor } from "./layout.js?v=f2d057716d";
+import { paperShapes } from "./sheet-styles.js?v=f2d057716d";
 
 /** " + 1 note page + 2 blank slides", or nothing. */
 export function addedText(pages) {

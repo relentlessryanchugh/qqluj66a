@@ -1,22 +1,22 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=7a88f67352";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=7a88f67352";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=7a88f67352";
-import { keptFor } from "./preserve.js?v=7a88f67352";
-import { keepControls } from "./preserve-ui.js?v=7a88f67352";
-import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=7a88f67352";
-import { setupControls } from "./setups.js?v=7a88f67352";
-import { addedText, blankPages } from "./blank-pages.js?v=7a88f67352";
-import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=7a88f67352";
-import { inkControls } from "./ink-ui.js?v=7a88f67352";
-import { paperSheets } from "./booklet.js?v=7a88f67352";
-import { bindBooklet, syncBooklet } from "./booklet-ui.js?v=7a88f67352";
-import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=7a88f67352";
-import { sheetView } from "./sheet-view.js?v=7a88f67352";
-import { workspaceUi } from "./workspace-ui.js?v=7a88f67352";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=7a88f67352";
-import { track } from "./analytics.js?v=7a88f67352";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=7a88f67352";
-import { PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi, twinPreset } from "./layout.js?v=7a88f67352";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=f2d057716d";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=f2d057716d";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=f2d057716d";
+import { keptFor } from "./preserve.js?v=f2d057716d";
+import { keepControls } from "./preserve-ui.js?v=f2d057716d";
+import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=f2d057716d";
+import { setupControls } from "./setups.js?v=f2d057716d";
+import { addedText, blankPages } from "./blank-pages.js?v=f2d057716d";
+import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=f2d057716d";
+import { inkControls } from "./ink-ui.js?v=f2d057716d";
+import { paperSheets } from "./booklet.js?v=f2d057716d";
+import { bindBooklet, syncBooklet } from "./booklet-ui.js?v=f2d057716d";
+import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=f2d057716d";
+import { sheetView } from "./sheet-view.js?v=f2d057716d";
+import { workspaceUi } from "./workspace-ui.js?v=f2d057716d";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=f2d057716d";
+import { track } from "./analytics.js?v=f2d057716d";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=f2d057716d";
+import { PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi, twinPreset } from "./layout.js?v=f2d057716d";
 
 const $ = (sel) => document.querySelector(sel);
 const INVERT_HINTS = {
@@ -866,7 +866,7 @@ const sheetUi = sheetView({
   },
 });
 
-workspaceUi({
+const workspace = workspaceUi({
   sheet: (on) => sheetUi.show(on), onSheet: () => sheetUi.on, full: () => sheetUi.full, picture: (c) => sheetUi.picture(c),
   opened(name) { if (name === "layout") { revealCard($('#preset-track [aria-checked="true"]')); syncCarouselNav(); } }, // the strip has no size while its group is closed
 });
@@ -1824,6 +1824,7 @@ async function doExport() {
   track("export_start", { pages: pages.length - notes, notes, per: resolveLayout(state.settings).per, filters: state.settings.filters.length });
   $("#progress").hidden = false;
   exportAbort = new AbortController();
+  let ready = false;
   const started = performance.now();
   try {
     // masks that follow shifts need their templates; pages not searched yet are searched as they are exported
@@ -1841,6 +1842,7 @@ async function doExport() {
       onProgress: ({ done, total, stage }) => {
         const pct = Math.round((done / total) * 100);
         $("#progress-bar").style.width = `${pct}%`;
+        btn.style.setProperty("--done", String(done / total)); // the button fills up
         $("#progress-meter").setAttribute("aria-valuenow", pct);
         $("#progress-text").textContent = /sav/i.test(stage) ? "Saving the PDF…" : `Page ${Math.min(done + 1, total)} of ${total}`;
       },
@@ -1854,6 +1856,7 @@ async function doExport() {
     result.className = "result";
     result.textContent = `Saved ${saved}: ${state.settings.booklet ? "booklet of " : ""}${sheets} sheet${sheets === 1 ? "" : "s"}, ${formatBytes(bytes.length)}, in ${seconds.toFixed(1)} s${pipeline === "vector" ? ". Text stays as vectors." : "."}`;
     showSavedCard(pages.length - notes, sheets);
+    ready = true;
     track("export_done", { pages: pages.length - notes, sheets, seconds, pipeline });
   } catch (err) {
     if (target) await dropEmptyFile(target);
@@ -1870,8 +1873,10 @@ async function doExport() {
     $("#progress").hidden = true;
     $("#progress-bar").style.width = "0";
     $("#progress-meter").setAttribute("aria-valuenow", 0);
+    btn.style.removeProperty("--done");
     exportAbort = null;
   }
+  if (ready) workspace.finished();
 }
 
 // ------------------------------------------------------------------ start
