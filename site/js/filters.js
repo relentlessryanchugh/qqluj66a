@@ -1,11 +1,11 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { SOLID, cutSolid } from "./cutout.js?v=0f5d227ccd";
-import { markerBands } from "./marker.js?v=0f5d227ccd";
-import { placeMasks } from "./track.js?v=0f5d227ccd";
-import { maskRegion, shiftMask } from "./zones.js?v=0f5d227ccd";
-import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=0f5d227ccd";
+import { SOLID, cutSolid } from "./cutout.js?v=2901f5fc95";
+import { markerBands } from "./marker.js?v=2901f5fc95";
+import { placeMasks } from "./track.js?v=2901f5fc95";
+import { maskRegion, shiftMask } from "./zones.js?v=2901f5fc95";
+import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=2901f5fc95";
 
 export const INK_WINDOW = Object.fromEntries(Object.entries(WEIGHTS).map(([id, w]) => [id, w.window]));
 
@@ -570,7 +570,8 @@ function inkMap(px, w, h, model, clear, mono = false, monoLut = null) {
         }
       }
       // a coloured pen is paler than a white one: on white paper it needs more than its share of ink to be read
-      if (clear && !mono && fi < 0 && a > FILL_A && a < 1) { const c = Math.hypot(ink[1], ink[2]) / Math.max(raw, 0.08); a = Math.pow(a, 1 - PEN_LIFT * Math.min(1, c / SAT_REF) * Math.min(1, (a - FILL_A) / 0.12)); }
+      // (not dark colours, which are badges and banners of the slide itself)
+      if (clear && !mono && fi < 0 && a < 1) { const c = Math.hypot(ink[1], ink[2]) / Math.max(raw, 0.08), l = Math.min(1, (toY(r, g, b) - 45) / 25); if (l > 0) a = Math.pow(a, 1 - PEN_LIFT * Math.min(1, c / SAT_REF, a / FILL_A) * l); }
       markColour(raw, a, ink[1], ink[2], vivid, mono, out3);
       if (blend >= 0) {
         // the tint the fill itself prints as (cached per fill cell)
@@ -1094,7 +1095,7 @@ function keepMask(px, w, h, model, imageBoxes) {
   for (const b of boxes) {
     if (b.panel) { cut.push(b); continue; }
     if (b.detected && within(b)) continue;
-    if (b.found && cutSolid(px, w, h, b, solid, { far: (...r) => farFromSlide(px, w, model, r), noise, opened: openMask })) { solids = true; if (b.light) cut.push(b); continue; }
+    if (b.found && cutSolid(px, w, h, b, solid, { far: (...r) => farFromSlide(px, w, model, r), noise, opened: openMask, panels: cut.filter((q) => q.panel) })) { solids = true; if (b.light) cut.push(b); continue; }
     keepPicture(px, w, h, b.found ? (loose ??= backgroundModel(px, w, h) || model) : model, b, b.found || !imageBoxes ? mask : own, !!b.detected || (!!b.found && b.type !== "question-box"), minInk, noise);
   }
   // a blob that is the end of something cut out (a highlighter drawn past a card's edge) is writing, not a picture

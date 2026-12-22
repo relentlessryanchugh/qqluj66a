@@ -1,8 +1,8 @@
 // Sheet view: the printed sheet itself on the stage, slides and all, with full screen. Everything on it comes from the
 // same shapes and places as the PDF (layout.js, sheet-styles.js); the slides are processed like the slide preview.
-import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=0f5d227ccd";
-import { firstPage, moved, printSides, sideWith } from "./booklet.js?v=0f5d227ccd";
-import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=0f5d227ccd";
+import { cornerRadius, exportScale, isMobileDevice, notePageDecor, placeOnSheet, resolveLayout, slideNumberDecor, slotDecor } from "./layout.js?v=2901f5fc95";
+import { firstPage, moved, printSides, sideWith } from "./booklet.js?v=2901f5fc95";
+import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=2901f5fc95";
 
 const phone = isMobileDevice();
 

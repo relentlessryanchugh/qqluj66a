@@ -1,5 +1,5 @@
 // /tools/ hub: category chips + search (press / to focus).
-import { registerServiceWorker } from "../pwa.js?v=0f5d227ccd";
+import { registerServiceWorker } from "../pwa.js?v=2901f5fc95";
 const chips = [...document.querySelectorAll("#chips button")];
 const q = document.getElementById("q");
 const cards = [...document.querySelectorAll("#grid .tool-card")];

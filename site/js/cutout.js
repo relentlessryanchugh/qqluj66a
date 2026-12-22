@@ -40,8 +40,8 @@ function rectangle(on, part, w, h, atEdge, straight, bright) {
   }
   // writing across an edge, or the edge's own blur: on to the line where the picture really starts
   const jump = (src, column, from, dir) => { const s = []; for (let k = 0; k <= 14; k++) { s.push(share(src, column, from + k * dir)); if (k && s[k] >= Math.max(0.7, s[0] + 0.2) && s[k] >= s[Math.max(0, k - 3)] + 0.25) return k; } return 0; };
-  // (a highlighter drawn past a light card's edge: on to its paper)
-  const step = (column, from, dir) => jump(on, column, from, dir) || (bright ? jump(bright, column, from, dir) : 0);
+  // (a highlighter drawn past a light card's edge: on to its paper. Not where the paper itself reaches this line: a pen under the last words)
+  const step = (column, from, dir) => jump(on, column, from, dir) || (bright && share(on, column, from) < 0.88 ? jump(bright, column, from, dir) : 0);
   if (x1 - x0 < 40 || y1 - y0 < 40) return null;
   const go = [atEdge.l && x0 < 2 ? 0 : step(true, x0, 1), atEdge.r && x1 > w - 2 ? 0 : step(true, x1 - 1, -1), atEdge.t && y0 < 2 ? 0 : step(false, y0, 1), atEdge.b && y1 > h - 2 ? 0 : step(false, y1 - 1, -1)];
   x0 += go[0]; x1 -= go[1]; y0 += go[2]; y1 -= go[3];
@@ -161,15 +161,20 @@ function darkSlide(px, W, b, r) {
 /**
  * Marks in mask (SOLID, CARD) the pictures and cards inside box b that have sides of their own. far(x0, y0, x1, y1): how far
  * every pixel of that box is from the slide's background; noise: the distance the bare slide itself reaches; opened:
- * removes strokes thinner than 2r+1 px from a mask. b.type, b.light: what the detector made of it.
+ * removes strokes thinner than 2r+1 px from a mask; panels: boxes of dark panels that belong to the slide. b.type, b.light: what the detector made of it.
  * Returns true when nothing else in the box is left to look at.
  */
-export function cutSolid(px, w, h, b, mask, { far, noise, opened }) {
+export function cutSolid(px, w, h, b, mask, { far, noise, opened, panels = [] }) {
   const pad = Math.round(w / 90), x0 = Math.max(0, Math.floor(b.x0) - pad), y0 = Math.max(0, Math.floor(b.y0) - pad), x1 = Math.min(w, Math.ceil(b.x1) + pad), y1 = Math.min(h, Math.ceil(b.y1) + pad);
   const bw = x1 - x0, bh = y1 - y0, box = { x0, y0 };
   if (bw < 24 || bh < 24) return false;
   const dist = far(x0, y0, x1, y1), on = new Uint8Array(bw * bh);
   for (let j = 0; j < on.length; j++) if (dist[j] > noise) on[j] = 1;
+  // a dark panel of the slide that touches a light card (a heading's bar beside its icon) is no part of the card
+  if (b.light) for (const p of panels) for (let y = Math.max(y0, Math.floor(p.y0)); y < Math.min(y1, p.y1); y++) for (let x = Math.max(x0, Math.floor(p.x0)); x < Math.min(x1, p.x1); x++) {
+    const i = (y * w + x) * 4;
+    if (lum(px, i) < 70 && Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) > 30) on[(y - y0) * bw + x - x0] = 0;
+  }
   const card = b.type === "question-box", atEdge = { l: !x0, t: !y0, r: x1 === w, b: y1 === h };
   // what is no slide around a card: a patch painted over it in nearly the slide's colour is the slide too
   const paperish = on.slice();
