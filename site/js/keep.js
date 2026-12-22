@@ -1,7 +1,7 @@
 // Keep diagrams, the pixel side: what happens to the parts of a slide the detector (lib/preserve/) wants kept, plus the
 // clean-up and ink weight that must leave them alone. Pure functions on RGBA pixels, run by filters.js in the worker.
 
-import { SOLID } from "./cutout.js?v=2901f5fc95";
+import { SOLID } from "./cutout.js?v=e24992032d";
 
 /** Ink weight: the threshold window of Black & White, and by how much strokes grow in each kind of style. */
 export const WEIGHTS = { fine: { window: 22, grow: -1, bwGrow: 0 }, standard: { window: 34, grow: 0, bwGrow: 0 }, bold: { window: 48, grow: 1, bwGrow: 1 } };

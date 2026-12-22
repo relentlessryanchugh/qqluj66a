@@ -1,6 +1,6 @@
-import { processPage } from "./filters.js?v=2901f5fc95";
-import { packGray4 } from "./keep.js?v=2901f5fc95";
-import { detectPage } from "./lib/preserve/detect.js?v=2901f5fc95";
+import { processPage } from "./filters.js?v=e24992032d";
+import { packGray4 } from "./keep.js?v=e24992032d";
+import { detectPage } from "./lib/preserve/detect.js?v=e24992032d";
 
 // Encodes in the worker when it can, so export sends back a small JPEG or PNG instead of the whole page's pixels
 // and the main thread stays free. Browsers without OffscreenCanvas in workers get the pixels and encode them there.

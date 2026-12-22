@@ -1,7 +1,7 @@
 // JPG to PDF: images in order, upright (EXIF), rotated, on fit/A4/Letter pages. JPGs are embedded unchanged.
 import { PDFDocument, degrees } from "../../vendor/pdf-lib.esm.min.js";
-import { checkImageSize } from "../engine.js?v=2901f5fc95";
-import { $, el, ICON, actionPanel, checkAbort, deliver, escapeHtml, formatBytes, moveItem, nextToolsHtml, segs, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=2901f5fc95";
+import { checkImageSize } from "../engine.js?v=e24992032d";
+import { $, el, ICON, actionPanel, checkAbort, deliver, escapeHtml, formatBytes, moveItem, nextToolsHtml, segs, setupIntake, showError, showWorkspace, sortable } from "./kit.js?v=e24992032d";
 
 let items = []; // { id, file, rot, exif, w, h (as displayed before user rotation), canvas }
 let nextId = 1;

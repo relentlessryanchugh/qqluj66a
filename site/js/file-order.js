@@ -1,5 +1,5 @@
 // The order of files and pages: the file list with its drag handles and arrows, and the arrows on the selected page.
-import { el, moveItem, sortable } from "./tools/ui.js?v=2901f5fc95";
+import { el, moveItem, sortable } from "./tools/ui.js?v=e24992032d";
 
 export { moveItem };
 const $ = (sel) => document.querySelector(sel);

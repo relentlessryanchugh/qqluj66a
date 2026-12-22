@@ -8,9 +8,9 @@
 //      shading and edge directions; high-scoring cells that touch become photos, illustrations or cards;
 //   3. outside those, what the ink encloses tells drawings (round or odd shapes), frames and tables (rectangles)
 //      from handwriting, which encloses nothing larger than the inside of a letter.
-import { PRESERVE_CONFIG } from "./config.js?v=2901f5fc95";
-import { darkMargins } from "../../cutout.js?v=2901f5fc95";
-import { boxArea, isFlattened, overlap } from "./structure.js?v=2901f5fc95";
+import { PRESERVE_CONFIG } from "./config.js?v=e24992032d";
+import { darkMargins } from "../../cutout.js?v=e24992032d";
+import { boxArea, isFlattened, overlap } from "./structure.js?v=e24992032d";
 
 const luminance = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 const diff = (px, i, r, g, b) => Math.max(Math.abs(px[i] - r), Math.abs(px[i + 1] - g), Math.abs(px[i + 2] - b));
@@ -365,7 +365,7 @@ export function detectPage({ data: px, width: w, height: h, structure = null, pa
       const b = tighten(ink, w, { x0: g.x0 * c, y0: g.y0 * c, x1: Math.min(w, (g.x1 + 1) * c) - 1, y1: Math.min(h, (g.y1 + 1) * c) - 1 });
       const d = dominant(px, w, b); // the paper: bright, and most of the card (big bright letters sit on the dark page)
       if (luminance(d.r, d.g, d.b) < cfg.cardLuminance || d.share < cfg.cardPaper) continue;
-      add(b, "question-box", 0.9, { card: true, light: true });
+      add(b, "question-box", 0.9, { card: true, light: Math.max(d.r, d.g, d.b) - Math.min(d.r, d.g, d.b) <= cfg.cardTint }); // (a green leaf is no paper)
       for (let y = Math.max(0, g.y0 - 1); y <= Math.min(gh - 1, g.y1 + 1); y++) for (let x = Math.max(0, g.x0 - 1); x <= Math.min(gw - 1, g.x1 + 1); x++) cells[y * gw + x] = 0;
     }
   }

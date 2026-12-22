@@ -1,9 +1,9 @@
 // The settings of the print page: what they are to begin with, and reading, checking and saving them.
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE } from "./filters.js?v=2901f5fc95";
-import { BOOKLET_PRINT } from "./booklet.js?v=2901f5fc95";
-import { DEFAULT_PRESET, GAP_MM, MARGIN_MM, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, QUALITIES, presetById, snapDpi } from "./layout.js?v=2901f5fc95";
-import { migrateLayout, migratePreset } from "./old-settings.js?v=2901f5fc95";
-import { PAPER_STYLES, SEPARATORS } from "./sheet-styles.js?v=2901f5fc95";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE } from "./filters.js?v=e24992032d";
+import { BOOKLET_PRINT } from "./booklet.js?v=e24992032d";
+import { DEFAULT_PRESET, GAP_MM, MARGIN_MM, NOTE_FILLS, NUM_CORNERS, NUM_STYLES, PAPER, PRESETS, PRESET_FILTERS, PRINT_PRESETS, QUALITIES, presetById, snapDpi } from "./layout.js?v=e24992032d";
+import { migrateLayout, migratePreset } from "./old-settings.js?v=e24992032d";
+import { PAPER_STYLES, SEPARATORS } from "./sheet-styles.js?v=e24992032d";
 
 const PRESET_IDS = PRINT_PRESETS.map((p) => p.id);
 // v2 adds the slide number options. A v1 save is read once, checked and copied to v2; v1 itself is left as it was.

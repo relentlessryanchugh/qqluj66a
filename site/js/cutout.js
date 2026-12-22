@@ -94,7 +94,12 @@ function openCorners(mask, on, w, r, card, reach) {
       let n = 0;
       for (let q = q0; q < q1; q++) if (!on[at(k, q)]) n++;
       if (n < (q1 - q0) * 0.8) continue;
-      for (let d = Math.max(from, k - 3); d <= Math.min(to - 1, k + 3); d++) for (let q = q0; q < q1; q++) if (!on[at(d, q)]) mask[at(d, q)] = 0;
+      // with the blur of its sides, not with letters that stand right at them
+      for (let d = Math.max(from, k - 3); d <= Math.min(to - 1, k + 3); d++) {
+        let off = 0;
+        for (let q = q0; q < q1; q++) if (!on[at(d, q)]) off++;
+        if (off > (q1 - q0) * 0.35) for (let q = q0; q < q1; q++) if (!on[at(d, q)]) mask[at(d, q)] = 0;
+      }
     }
   };
   strip(true, r.x0, r.x1, r.y0, r.y1); strip(false, r.y0, r.y1, r.x0, r.x1);
@@ -104,6 +109,45 @@ function openCorners(mask, on, w, r, card, reach) {
   for (let x = r.x0; x < r.x1; x++) { go(r.y0 * w + x, 1); go((r.y1 - 1) * w + x, 1); }
   for (let y = r.y0; y < r.y1; y++) { go(y * w + r.x0, 1); go(y * w + r.x1 - 1, 1); }
   for (let k = 0; k < list.length; k++) { const j = list[k], x = j % w, y = (j - x) / w, d = deep[j] + 1; if (x > r.x0) go(j - 1, d); if (x < r.x1 - 1) go(j + 1, d); if (y > r.y0) go(j - w, d); if (y < r.y1 - 1) go(j + w, d); }
+}
+
+/**
+ * Several cards cut out as one: the straight gaps between them show the slide. A gap keeps its sides over a good length
+ * (writing may cross it) and leads out of the card, directly or through another gap; a dark shape printed on the card does not.
+ */
+function openGaps(mask, on, w, r) {
+  const long = Math.round(w / 14), u = Math.max(1, w / 1000), thin = 4.5 * u, found = []; // (thinner: a printed line, at any size of the page)
+  for (const column of [true, false]) {
+    const [k0, k1, q0, q1] = column ? [r.y0, r.y1, r.x0, r.x1] : [r.x0, r.x1, r.y0, r.y1], at = (k, q) => (column ? k * w + q : q * w + k), wide = Math.min((q1 - q0) * 0.12, w / 14);
+    let open = [];
+    const done = (c) => { if (c.last - c.from >= long && c.hits > (c.last - c.from) * 0.6) found.push({ column, ...c }); };
+    for (let k = k0; k < k1; k++) {
+      const runs = [];
+      for (let q = q0; q < q1; q++) if (!on[at(k, q)]) { const s = q; while (q < q1 && !on[at(k, q)]) q++; if (q - s >= thin && q - s <= wide) runs.push([s, q]); }
+      open = open.filter((c) => {
+        const hit = runs.find(([s, e]) => s < c.e && e > c.s);
+        if (hit && hit[0] >= c.s - 2 && hit[1] <= c.e + 2 && hit[1] - hit[0] >= (c.e - c.s) * 0.6) { c.hits++; c.last = k; hit.used = true; }
+        if (k - c.last <= 14 * u) return true;
+        done(c); return false;
+      });
+      for (const run of runs) if (!run.used) open.push({ s: run[0], e: run[1], from: k, last: k, hits: 1 });
+    }
+    open.forEach(done);
+  }
+  for (let again = true; again;) {
+    again = false;
+    for (const g of found) {
+      if (g.out) continue;
+      const cell = (k, q) => (g.column ? k * w + q : q * w + k), [k0, k1] = g.column ? [r.y0, r.y1] : [r.x0, r.x1], mid = (g.s + g.e) >> 1;
+      const leads = (k, dir) => { for (let d = 0; d <= 8; d++) { const at = k + d * dir; if (at < k0 || at >= k1 || !mask[cell(at, mid)]) return true; } return false; };
+      if (!leads(g.from, -1) && !leads(g.last, 1)) continue;
+      g.out = again = true;
+      const across = (k) => { let n = 0; for (let q = g.s; q < g.e; q++) if (!on[cell(k, q)]) n++; return n >= (g.e - g.s) * 0.9; };
+      while (g.from > k0 && across(g.from - 1)) g.from--; // through the crossing with the next gap
+      while (g.last < k1 - 1 && across(g.last + 1)) g.last++;
+      for (let k = g.from; k <= g.last; k++) for (let q = g.s - 1; q <= g.e; q++) if (!on[cell(k, q)]) mask[cell(k, q)] = 0;
+    }
+  }
 }
 
 /** Closing of a 0/1 mask with a (2r+1)^2 square: gaps up to 2r px wide (a card's dashed frame, its print) are filled. */
@@ -196,6 +240,7 @@ export function cutSolid(px, w, h, b, mask, { far, noise, opened, panels = [] })
     const m = new Uint8Array(bw * bh);
     for (let y = r.y0; y < r.y1; y++) m.fill(1, y * bw + r.x0, y * bw + r.x1);
     openCorners(m, card ? paperish : on, bw, r, card, pad);
+    if (b.light) openGaps(m, paperish, bw, r);
     paint(m);
     done += part.list.length;
   }

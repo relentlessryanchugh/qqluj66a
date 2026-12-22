@@ -1,11 +1,11 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { SOLID, cutSolid } from "./cutout.js?v=2901f5fc95";
-import { markerBands } from "./marker.js?v=2901f5fc95";
-import { placeMasks } from "./track.js?v=2901f5fc95";
-import { maskRegion, shiftMask } from "./zones.js?v=2901f5fc95";
-import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=2901f5fc95";
+import { SOLID, cutSolid } from "./cutout.js?v=e24992032d";
+import { markerBands } from "./marker.js?v=e24992032d";
+import { placeMasks } from "./track.js?v=e24992032d";
+import { maskRegion, shiftMask } from "./zones.js?v=e24992032d";
+import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=e24992032d";
 
 export const INK_WINDOW = Object.fromEntries(Object.entries(WEIGHTS).map(([id, w]) => [id, w.window]));
 
@@ -1066,7 +1066,7 @@ function slideNoise(px, w, h, model, boxes) {
   }
   let cum = 0, p = 0;
   while (p < 40 && cum + hist[p] < n * 0.92) cum += hist[p++];
-  return Math.min(34, Math.max(9, p + 5));
+  return Math.min(14, Math.max(9, p + 5)); // (more is the blur round dense text, no texture)
 }
 
 /** Everything Keep diagrams protects on a dark page: light boxes, embedded images, floating pictures. */

@@ -27,6 +27,7 @@ export const PRESERVE_CONFIG = Object.freeze({
   bodyCore: 5,            // px: a picture on a dark page has bodies more than twice this thick...
   minCore: 0.045,         // ...in this share of its box; big lettering and close lines of text have none
   cardCore: 0.2,          // a flat fill needs this much: bright block letters have less
+  cardTint: 100,          // 0-255: how coloured the paper of a pasted card can be
   darkPanel: 0.15,        // a flat fill darker than this on a dark page is part of the slide's design
   coverArt: 0.6,          // on a dark page, an illustration this large is the cover slide itself
   photoFill: 0.8,         // a region filling this much of its own box is a photo, a looser one an illustration

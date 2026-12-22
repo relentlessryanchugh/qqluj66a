@@ -77,3 +77,23 @@ test("a word under a dark highlighter stays readable", () => {
   const luma = (x, y) => { const [r, g, b] = p.get(x, y); return 0.299 * r + 0.587 * g + 0.114 * b; };
   assert.ok(luma(324, 118) - luma(312, 118) > 50, `band ${luma(324, 118)}, letter ${luma(312, 118)}`);
 });
+
+test("the slide between cards that were taken for one turns white, a table's lines stay", () => {
+  const p = page(1100, 619, SLIDE);
+  p.rect(20, 60, 500, 180, WHITE); p.rect(20, 240, 290, 340, WHITE); // a text column beside...
+  p.rect(328, 258, 420, 322, WHITE); // ...a picture, with an L of slide between them
+  p.rect(532, 60, 548, 186, WHITE);
+  text(p, 40, 75, 450, 150, [20, 20, 20], 12); text(p, 40, 255, 250, 300, [20, 20, 20], 12); text(p, 560, 75, 480, 150, [20, 20, 20], 12);
+  p.rect(400, 330, 280, 180, [120, 190, 90]);
+  convert(p);
+  assert.ok(share(p, white, 314, 300, 10, 260) > 0.97, "the upright gap");
+  assert.ok(share(p, white, 340, 244, 170, 10) > 0.97, "the level gap");
+  assert.ok(share(p, dark, 40, 255, 250, 300) > 0.05, "the print beside it is still dark");
+  const t = page(2200, 1238, SLIDE);
+  t.rect(100, 100, 1500, 1000, WHITE);
+  for (let k = 0; k < 5; k++) { t.rect(100, 300 + k * 180, 1500, 5, [10, 10, 14]); t.rect(400 + k * 250, 100, 5, 1000, [10, 10, 14]); }
+  text(t, 130, 130, 220, 140, [20, 20, 20], 24);
+  convert(t);
+  assert.ok(share(t, dark, 700, 481, 400, 3) > 0.95, "a level line of the table");
+  assert.ok(share(t, dark, 901, 520, 3, 100) > 0.95, "an upright one");
+});
