@@ -33,7 +33,7 @@ for (const f of files) {
   else if (f.endsWith(".html")) core.push(`/${f}`);
   else if (/^(js|css)\/.*\.(js|css)$/.test(f)) core.push(`/${f}?v=${stamp}`);
   else if (f.startsWith("vendor/")) (/^vendor\/(pdfjs\/pdf(\.worker)?\.min\.mjs|pdf-lib\.esm\.min\.js)$/.test(f) ? core : extra).push(`/${f}`);
-  else if (f === "icons/og-image.png") extra.push(`/${f}`);
+  else if (f === "icons/og-image.png" || f.startsWith("samples/")) extra.push(`/${f}`);
   else core.push(`/${f}`);
 }
 

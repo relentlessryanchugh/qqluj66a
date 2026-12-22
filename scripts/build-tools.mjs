@@ -46,6 +46,20 @@ const grid = (tools, id = "") => `<ul class="tool-grid"${id ? ` id="${id}"` : ""
       ${tools.map((t) => card(t)).join("\n      ")}
     </ul>`;
 
+// the home page lists the tools by what they are for
+const HOME_GROUPS = [["Arrange pages", ["merge-pdf", "split-pdf", "organize-pdf"]], ["Tidy up", ["compress-pdf", "crop-pdf", "add-page-numbers"]], ["Convert", ["pdf-to-jpg", "jpg-to-pdf", "invert-pdf"]]];
+const row = (t) => `<li><a class="tool-row" href="${toolHref(t)}">${tile(t)}<span><b>${esc(t.name)}</b><small>${esc(t.short)}</small></span></a></li>`;
+function homeTools() {
+  const listed = HOME_GROUPS.flatMap(([, slugs]) => slugs), missing = TOOLS.filter((t) => t.slug && !listed.includes(t.slug));
+  if (missing.length) throw new Error(`HOME_GROUPS: put ${missing.map((t) => t.slug).join(", ")} in a group`);
+  return `<h2>More free tools for your study PDFs</h2>
+        <div class="tool-groups">
+          ${HOME_GROUPS.map(([name, slugs]) => `<div><h3>${name}</h3><ul>
+            ${slugs.map((s) => row(toolBySlug(s))).join("\n            ")}
+          </ul></div>`).join("\n          ")}
+        </div>`;
+}
+
 function head({ title, description, url, schema, extraCss = true }) {
   return `<!doctype html>
 <html lang="en">
@@ -340,7 +354,7 @@ function homeSchema(src) {
   const ldMatch = src.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   if (!faqHtml || !stepsHtml || !ldMatch) throw new Error("index.html: FAQ, steps or JSON-LD not found");
   const faq = [...faqHtml.matchAll(/<summary><h3>([\s\S]*?)<\/h3><\/summary><p>([\s\S]*?)<\/p>/g)].map(([, q, a]) => [plain(q), plain(a)]);
-  const steps = [...stepsHtml.matchAll(/<li><h3>([\s\S]*?)<\/h3><p>([\s\S]*?)<\/p><\/li>/g)].map(([, n, t]) => [plain(n), plain(t)]);
+  const steps = [...stepsHtml.matchAll(/<li>(?:<div class="step-pic"[^>]*><\/div>)?<h3>([\s\S]*?)<\/h3><p>([\s\S]*?)<\/p><\/li>/g)].map(([, n, t]) => [plain(n), plain(t)]);
   if (faq.length !== 8 || steps.length !== 3) throw new Error(`index.html: expected 8 questions and 3 steps, found ${faq.length} and ${steps.length}`);
   const ld = JSON.parse(ldMatch[1]);
   const about = ld["@graph"].find((n) => n["@type"] === "WebApplication"), [lede] = src.match(/(?<=<meta name="description" content=")[^"]+/);
@@ -382,10 +396,9 @@ const between = (src, name, content) => {
 };
 if (!h.includes("<!-- nav:start -->")) h = h.replace(/(<a class="brand"[\s\S]*?<\/a>)/, "$1\n    <!-- nav:start --><!-- nav:end -->");
 if (!h.includes("css/tools.css")) h = h.replace('<link rel="stylesheet" href="css/app.css">', '<link rel="stylesheet" href="css/app.css">\n  <link rel="stylesheet" href="css/tools.css">');
-if (!h.includes("<!-- grid:start -->")) h = h.replace('<h2 class="section-title">What HipedUp does</h2>', '<!-- grid:start --><!-- grid:end -->\n      <h2 class="section-title">What HipedUp does</h2>');
 if (!h.includes("<!-- footer:start -->")) h = h.replace("  <!-- Cloudflare Web Analytics -->", "  <!-- footer:start --><!-- footer:end -->\n  <!-- Cloudflare Web Analytics -->");
 h = between(h, "nav", nav("home"));
-h = between(h, "grid", `\n      <h2 class="section-title">More free tools for your study PDFs</h2>\n      ${grid(TOOLS.filter((t) => t.slug))}\n      `);
+h = between(h, "grid", `\n        ${homeTools()}\n        `);
 h = between(h, "footer", footer());
 h = homeSchema(h);
 put("index.html", h);

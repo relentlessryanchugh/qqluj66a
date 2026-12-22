@@ -25,12 +25,14 @@
   <meta property="og:image:alt" content="A dark handwritten lecture slide turned into a clean white printable page by HipedUp">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/app.css?v=3813c35b75">
-  <link rel="stylesheet" href="css/tools.css?v=3813c35b75">
-  <link rel="stylesheet" href="css/workspace.css?v=3813c35b75">
+  <link rel="stylesheet" href="css/app.css?v=984a3af713">
+  <link rel="stylesheet" href="css/tools.css?v=984a3af713">
+  <link rel="stylesheet" href="css/workspace.css?v=984a3af713">
+  <link rel="stylesheet" href="css/home.css?v=984a3af713">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://hipedup.com/#organization","name":"HipedUp","url":"https://hipedup.com/","logo":"https://hipedup.com/icons/icon-512.png","alternateName":["Hiped Up","Hipedup","HypedUp","Hyped Up PDF"]},{"@type":"WebSite","@id":"https://hipedup.com/#website","name":"HipedUp","url":"https://hipedup.com/","publisher":{"@id":"https://hipedup.com/#organization"},"inLanguage":"en","alternateName":["Hiped Up","Hipedup","HypedUp","Hyped Up PDF"]},{"@type":"WebApplication","@id":"https://hipedup.com/#app","name":"HipedUp","url":"https://hipedup.com/","description":"Turn dark lecture slides into white, ink-saving PDFs. Smart invert, clean backgrounds, logo removal and up to 9 slides per page. Free, nothing uploaded.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (runs in a web browser)","browserRequirements":"Requires JavaScript and a modern web browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Smart invert for dark slides","Clear background","Black & White and Grayscale modes","Keeps diagrams and highlights","Logo and watermark removal","1 to 9 slides per page, or your own grid","Merge several PDFs","Reorder and remove pages","Per-page brightness and contrast","Cut lines and page numbers","Layouts with blank, ruled or dotted space for notes and rough work","Photos and screenshots alongside PDFs","Protect areas to keep diagrams exactly as they are","A4 or Letter, portrait or landscape","Files are processed in the browser and never uploaded"],"image":"https://hipedup.com/icons/og-image.png","publisher":{"@id":"https://hipedup.com/#organization"},"alternateName":["Hiped Up","Hipedup","HypedUp","Hyped Up PDF"]},{"@type":"FAQPage","@id":"https://hipedup.com/#faq","mainEntity":[{"@type":"Question","name":"How do I print dark PDF slides without wasting ink?","acceptedAnswer":{"@type":"Answer","text":"Open the PDF in HipedUp and keep the default style. Black and dark-coloured backgrounds become white and the text turns dark, so the printer only spends ink on the writing and diagrams."}},{"@type":"Question","name":"Are my files uploaded anywhere?","acceptedAnswer":{"@type":"Answer","text":"No. Your PDFs are read and processed inside your browser tab and never leave your device. There is no account and no upload limit."}},{"@type":"Question","name":"How many slides can I put on one page?","acceptedAnswer":{"@type":"Answer","text":"Ready-made layouts hold 1 to 9 slides per sheet, or you can set your own rows and columns. Use A4 or Letter paper in portrait or landscape, with margins from 3 to 25 mm. Many layouts leave space for your own notes, blank, ruled or dotted."}},{"@type":"Question","name":"Can I print my slides as a booklet?","acceptedAnswer":{"@type":"Answer","text":"Yes. Turn on Booklet under Print layout and pick how many slides go on each page. HipedUp puts the pages in the right order, so you print on both sides, fold the sheets together and staple them. If your printer prints one side at a time, it tells you which pages to print first."}},{"@type":"Question","name":"Will my diagrams and highlights survive?","acceptedAnswer":{"@type":"Answer","text":"Yes. White diagram boxes are detected and left alone, and coloured pen and highlighter ink is deepened so it still shows up in print."}},{"@type":"Question","name":"Can I remove a channel logo or watermark?","acceptedAnswer":{"@type":"Answer","text":"Yes. Draw up to 8 boxes, ovals or free shapes over logos and watermarks on one page. They are cleared on every page, and each one follows its logo if it moves a little from slide to slide."}},{"@type":"Question","name":"Is it HipedUp or Hyped Up?","acceptedAnswer":{"@type":"Answer","text":"It's HipedUp, spelled H-I-P-E-D-U-P, at hipedup.com. People often type it as Hyped Up, HypedUp or Hiped Up, and they all mean the same free tool for printing dark lecture slides."}},{"@type":"Question","name":"Does it cost anything?","acceptedAnswer":{"@type":"Answer","text":"HipedUp is free to use and runs in any modern web browser."}}]},{"@type":"HowTo","@id":"https://hipedup.com/#howto","name":"How to print dark lecture slides","description":"Turn dark lecture slide PDFs into white, ink-saving, print-ready pages in your browser.","tool":{"@type":"HowToTool","name":"HipedUp (free, in the browser)"},"step":[{"@type":"HowToStep","position":1,"name":"Drop in your PDFs","text":"Add one or more lecture PDFs. They are merged in order, and you can drag pages to reorder them or untick pages you don't need."},{"@type":"HowToStep","position":2,"name":"Pick a style","text":"Choose Color, Grayscale or Black & White. Smart invert turns black slides white, and you can remove a logo or watermark from every page in one go."},{"@type":"HowToStep","position":3,"name":"Choose a layout and download","text":"Fit 1 to 9 slides on each A4 or Letter sheet, add cut lines or page numbers, and download a print-ready PDF."}]}]}</script>
-  <script src="js/theme.js?v=3813c35b75"></script>
-  <script type="module" src="js/app.js?v=3813c35b75"></script>
+  <script src="js/theme.js?v=984a3af713"></script>
+  <script type="module" src="js/app.js?v=984a3af713"></script>
+  <script type="module" src="js/home/landing.js?v=984a3af713"></script>
 </head>
 <body>
   <header class="topbar">
@@ -54,105 +56,98 @@
     <!-- Landing -->
     <section id="landing" class="landing">
       <div class="hero">
-        <h1>Dark slides in.<br><span class="accent">Clean printable notes</span> out.</h1>
-        <p class="lede">HipedUp turns black-background lecture PDFs into white, ink-saving pages, keeps your diagrams intact, and packs up to 9 slides on a sheet. It's free, has no upload limit, and runs entirely in your browser.</p>
-        <label id="dropzone" class="dropzone" tabindex="0">
-          <input id="file-input" type="file" accept=".pdf,application/pdf,image/jpeg,image/png,image/webp" multiple hidden>
-          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 31V11m0 0l-8 8m8-8l8 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 29v6a4 4 0 004 4h22a4 4 0 004-4v-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
-          <strong>Drop lecture PDFs, photos or screenshots here</strong>
-          <span>or click to choose files (PDF, JPG, PNG, WebP). Several files are merged in order, and you can paste a screenshot with Ctrl+V.</span>
-        </label>
-        <p class="dz-privacy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>Files never leave your device</p>
-        <p id="load-error" class="error" role="alert" hidden></p>
-        <p class="size-note" role="status" hidden></p>
+        <div class="say">
+          <h1>Dark slides in. <span class="accent">Clean printable notes</span> out.</h1>
+          <p class="lede">HipedUp turns black-background lecture PDFs into white, ink-saving pages, keeps your diagrams intact, and packs up to 9 slides on a sheet.</p>
+          <label id="dropzone" class="dropzone" tabindex="0">
+            <input id="file-input" type="file" accept=".pdf,application/pdf,image/jpeg,image/png,image/webp" multiple hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+            <span><strong>Choose PDFs or photos</strong><small class="for-mouse">Drop them here, or paste a screenshot with Ctrl+V</small><small class="for-touch">PDF, JPG, PNG or WebP</small></span>
+          </label>
+          <p id="load-error" class="error" role="alert" hidden></p>
+          <p class="size-note" role="status" hidden></p>
+          <p class="under"><button class="under-link" id="sample" type="button">Try it with sample slides</button><span>Free, no sign-in, no upload limit</span></p>
+        </div>
+        <div class="demo">
+          <div class="swipe" id="hero-swipe"></div>
+          <div class="demo-picks" id="hero-picks" role="group" aria-label="Sample slide"></div>
+        </div>
       </div>
+
+      <div class="band guide">
+        <h2>How to print dark lecture slides</h2>
+        <ol class="steps">
+          <li><div class="step-pic" id="pic-files" aria-hidden="true"></div><h3>Drop in your PDFs</h3><p>Add one or more lecture PDFs. They are merged in order, and you can drag pages to reorder them or untick pages you don't need.</p></li>
+          <li><div class="step-pic" id="pic-styles" aria-hidden="true"></div><h3>Pick a style</h3><p>Choose Color, Grayscale or Black &amp; White. Smart invert turns black slides white, and you can remove a logo or watermark from every page in one go.</p></li>
+          <li><div class="step-pic" id="pic-sheet" aria-hidden="true"></div><h3>Choose a layout and download</h3><p>Fit 1 to 9 slides on each A4 or Letter sheet, add cut lines or page numbers, and download a print-ready PDF.</p></li>
+        </ol>
+      </div>
+
+      <div class="band fit">
+        <div class="fit-say">
+          <h2>Fit 1 to 9 slides on a sheet</h2>
+          <p>Tap a number and watch the slides move. Leave space beside or below them, ruled, dotted or blank, for your own notes and rough work.</p>
+          <div class="ctl"><span id="fit-per-label">Slides on each sheet</span><div class="seg per-seg" id="fit-per" role="radiogroup" aria-labelledby="fit-per-label"></div></div>
+          <div class="ctl"><span id="fit-note-label">Space for notes</span><div class="seg" id="fit-note" role="radiogroup" aria-labelledby="fit-note-label"></div></div>
+          <p class="fit-saving" id="fit-saving" aria-live="polite"></p>
+        </div>
+        <div class="desk"><div class="demo-sheet" id="fit-sheet"></div></div>
+      </div>
+
+      <div class="band what">
+        <h2>What changes, and what stays</h2>
+        <ul class="features">
+          <li><div class="pair" data-pair="4 color" aria-hidden="true"></div><h3>Diagrams stay in colour</h3><p>White diagram boxes and photos are found and left alone, while the dark page around them turns white. Pages that are already white stay as they are.</p></li>
+          <li><div class="pair" data-pair="0 color" aria-hidden="true"></div><h3>Text turns dark and sharp</h3><p>Smart invert turns light writing into dark ink. Coloured pen and highlighter is deepened so it still prints.</p></li>
+          <li><div class="pair" data-pair="6 bw" aria-hidden="true"></div><h3>Logos and haze come off</h3><p>Remove a channel logo from every page in one go, and wash grey backgrounds and faint clutter out to clean paper.</p></li>
+        </ul>
+        <ul class="also">
+          <li><h3>Black &amp; White</h3><p>Crisp, toner-friendly text in fine, standard or bold ink.</p></li>
+          <li><h3>Fold-up booklets</h3><p>Print on both sides, fold the sheets together and staple them. The pages come out in reading order.</p></li>
+          <li><h3>Photos and screenshots</h3><p>Print JPG, PNG or WebP images, or a pasted screenshot, together with your PDFs.</p></li>
+          <li><h3>Your setups</h3><p>Save your favourite settings and use them again next time.</p></li>
+        </ul>
+      </div>
+
+      <div class="band tools-band" id="more-tools">
       <!-- grid:start -->
-      <h2 class="section-title">More free tools for your study PDFs</h2>
-      <ul class="tool-grid">
-      <li><a class="tool-card" href="/merge-pdf/" data-cat="pdf" data-name="merge pdf combine pdfs into one file, in the order you choose">
-        <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l4 4v8a2 2 0 0 1-2 2"/><path d="M15 3v4h4"/><rect x="4" y="7" width="11" height="14" rx="2"/><path d="M7.5 14h4M9.5 12v4"/></svg></span>
-        <h3>Merge PDF</h3>
-        <p>Combine PDFs into one file, in the order you choose</p>
-        <span class="go">Open tool →</span>
-      </a></li>
-      <li><a class="tool-card" href="/split-pdf/" data-cat="pdf" data-name="split pdf extract pages or split into separate files">
-        <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.6 20 17M8.2 16.4 20 7"/></svg></span>
-        <h3>Split PDF</h3>
-        <p>Extract pages or split into separate files</p>
-        <span class="go">Open tool →</span>
-      </a></li>
-      <li><a class="tool-card" href="/compress-pdf/" data-cat="pdf" data-name="compress pdf make pdfs smaller while keeping text sharp">
-        <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></span>
-        <h3>Compress PDF</h3>
-        <p>Make PDFs smaller while keeping text sharp</p>
-        <span class="go">Open tool →</span>
-      </a></li>
-      <li><a class="tool-card" href="/pdf-to-jpg/" data-cat="image" data-name="pdf to jpg turn pdf pages into jpg, png or webp images">
-        <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m21 15-5-5-9 10"/></svg></span>
-        <h3>PDF to JPG</h3>
-        <p>Turn PDF pages into JPG, PNG or WebP images</p>
-        <span class="go">Open tool →</span>
-      </a></li>
-      <li><a class="tool-card" href="/jpg-to-pdf/" data-cat="image" data-name="jpg to pdf turn photos and images into one pdf">
-        <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m8 17 2.5-2.5 2 2 3-3"/></svg></span>
-        <h3>JPG to PDF</h3>
-        <p>Turn photos and images into one PDF</p>
-        <span class="go">Open tool →</span>
-      </a></li>
-      <li><a class="tool-card" href="/add-page-numbers/" data-cat="pdf" data-name="add page numbers number your pages, with the style and position you want">
-        <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9.5 12h5M9.5 15.5h5M11.2 10.5l-.7 6.5M13.6 10.5l-.7 6.5"/></svg></span>
-        <h3>Add Page Numbers</h3>
-        <p>Number your pages, with the style and position you want</p>
-        <span class="go">Open tool →</span>
-      </a></li>
-      <li><a class="tool-card" href="/organize-pdf/" data-cat="pdf" data-name="organize pdf reorder, rotate, delete and duplicate pages">
-        <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><path d="M17.25 14v7M14 17.5l3.25 3.5 3.25-3.5"/></svg></span>
-        <h3>Organize PDF</h3>
-        <p>Reorder, rotate, delete and duplicate pages</p>
-        <span class="go">Open tool →</span>
-      </a></li>
-      <li><a class="tool-card" href="/crop-pdf/" data-cat="pdf" data-name="crop pdf trim margins by hand or automatically">
-        <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg></span>
-        <h3>Crop PDF</h3>
-        <p>Trim margins by hand or automatically</p>
-        <span class="go">Open tool →</span>
-      </a></li>
-      <li><a class="tool-card" href="/invert-pdf/" data-cat="pdf" data-name="invert pdf dark mode for reading, or white pages for printing">
-        <span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></span>
-        <h3>Invert PDF</h3>
-        <p>Dark mode for reading, or white pages for printing</p>
-        <span class="go">Open tool →</span>
-      </a></li>
-    </ul>
-      <!-- grid:end -->
-      <h2 class="section-title">What HipedUp does</h2>
-      <ul class="features">
-        <li><h3>Smart invert</h3><p>Black backgrounds turn white and light text turns dark. Pages that are already white are left as they are, and you can switch inverting off for white PDFs and still save ink with Grayscale or Black &amp; White.</p></li>
-        <li><h3>Clear background</h3><p>Grey haze and faint clutter wash out to clean paper. Coloured pen and highlighter ink is deepened so it still prints.</p></li>
-        <li><h3>Black &amp; White</h3><p>Crisp, toner-friendly output from adaptive thresholding. Choose fine, standard or bold ink.</p></li>
-        <li><h3>Up to 9 per page</h3><p>A4 or Letter, portrait or landscape, margins from 3 to 25 mm, with optional cut lines, sheet numbers and slide numbers. Add a blank note page after any slide, and save your favourite settings as a setup.</p></li>
-        <li><h3>Fold-up booklets</h3><p>Print on both sides, fold the sheets together and staple them for a small revision book. The pages come out in reading order.</p></li>
-        <li><h3>Notes and practice sheets</h3><p>Pick a layout with space beside or below your slides, blank, ruled or dotted, and write your own notes or rough work there.</p></li>
-        <li><h3>Photos and screenshots</h3><p>Add JPG, PNG or WebP images, or paste a screenshot, and print them together with your PDFs.</p></li>
-      </ul>
+        <h2>More free tools for your study PDFs</h2>
+        <div class="tool-groups">
+          <div><h3>Arrange pages</h3><ul>
+            <li><a class="tool-row" href="/merge-pdf/"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l4 4v8a2 2 0 0 1-2 2"/><path d="M15 3v4h4"/><rect x="4" y="7" width="11" height="14" rx="2"/><path d="M7.5 14h4M9.5 12v4"/></svg></span><span><b>Merge PDF</b><small>Combine PDFs into one file, in the order you choose</small></span></a></li>
+            <li><a class="tool-row" href="/split-pdf/"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.6 20 17M8.2 16.4 20 7"/></svg></span><span><b>Split PDF</b><small>Extract pages or split into separate files</small></span></a></li>
+            <li><a class="tool-row" href="/organize-pdf/"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><path d="M17.25 14v7M14 17.5l3.25 3.5 3.25-3.5"/></svg></span><span><b>Organize PDF</b><small>Reorder, rotate, delete and duplicate pages</small></span></a></li>
+          </ul></div>
+          <div><h3>Tidy up</h3><ul>
+            <li><a class="tool-row" href="/compress-pdf/"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></span><span><b>Compress PDF</b><small>Make PDFs smaller while keeping text sharp</small></span></a></li>
+            <li><a class="tool-row" href="/crop-pdf/"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg></span><span><b>Crop PDF</b><small>Trim margins by hand or automatically</small></span></a></li>
+            <li><a class="tool-row" href="/add-page-numbers/"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9.5 12h5M9.5 15.5h5M11.2 10.5l-.7 6.5M13.6 10.5l-.7 6.5"/></svg></span><span><b>Add Page Numbers</b><small>Number your pages, with the style and position you want</small></span></a></li>
+          </ul></div>
+          <div><h3>Convert</h3><ul>
+            <li><a class="tool-row" href="/pdf-to-jpg/"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m21 15-5-5-9 10"/></svg></span><span><b>PDF to JPG</b><small>Turn PDF pages into JPG, PNG or WebP images</small></span></a></li>
+            <li><a class="tool-row" href="/jpg-to-pdf/"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m8 17 2.5-2.5 2 2 3-3"/></svg></span><span><b>JPG to PDF</b><small>Turn photos and images into one PDF</small></span></a></li>
+            <li><a class="tool-row" href="/invert-pdf/"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></span><span><b>Invert PDF</b><small>Dark mode for reading, or white pages for printing</small></span></a></li>
+          </ul></div>
+        </div>
+        <!-- grid:end -->
+      </div>
 
-      <h2 class="section-title">How to print dark lecture slides</h2>
-      <ol class="steps">
-        <li><h3>Drop in your PDFs</h3><p>Add one or more lecture PDFs. They are merged in order, and you can drag pages to reorder them or untick pages you don't need.</p></li>
-        <li><h3>Pick a style</h3><p>Choose Color, Grayscale or Black &amp; White. Smart invert turns black slides white, and you can remove a logo or watermark from every page in one go.</p></li>
-        <li><h3>Choose a layout and download</h3><p>Fit 1 to 9 slides on each A4 or Letter sheet, add cut lines or page numbers, and download a print-ready PDF.</p></li>
-      </ol>
-
-      <h2 class="section-title">Questions</h2>
-      <div class="faq">
-        <details><summary><h3>How do I print dark PDF slides without wasting ink?</h3></summary><p>Open the PDF in HipedUp and keep the default style. Black and dark-coloured backgrounds become white and the text turns dark, so the printer only spends ink on the writing and diagrams.</p></details>
-        <details><summary><h3>Are my files uploaded anywhere?</h3></summary><p>No. Your PDFs are read and processed inside your browser tab and never leave your device. There is no account and no upload limit.</p></details>
-        <details><summary><h3>How many slides can I put on one page?</h3></summary><p>Ready-made layouts hold 1 to 9 slides per sheet, or you can set your own rows and columns. Use A4 or Letter paper in portrait or landscape, with margins from 3 to 25 mm. Many layouts leave space for your own notes, blank, ruled or dotted.</p></details>
-        <details><summary><h3>Can I print my slides as a booklet?</h3></summary><p>Yes. Turn on Booklet under Print layout and pick how many slides go on each page. HipedUp puts the pages in the right order, so you print on both sides, fold the sheets together and staple them. If your printer prints one side at a time, it tells you which pages to print first.</p></details>
-        <details><summary><h3>Will my diagrams and highlights survive?</h3></summary><p>Yes. White diagram boxes are detected and left alone, and coloured pen and highlighter ink is deepened so it still shows up in print.</p></details>
-        <details><summary><h3>Can I remove a channel logo or watermark?</h3></summary><p>Yes. Draw up to 8 boxes, ovals or free shapes over logos and watermarks on one page. They are cleared on every page, and each one follows its logo if it moves a little from slide to slide.</p></details>
-        <details><summary><h3>Is it HipedUp or Hyped Up?</h3></summary><p>It's HipedUp, spelled H-I-P-E-D-U-P, at hipedup.com. People often type it as Hyped Up, HypedUp or Hiped Up, and they all mean the same free tool for printing dark lecture slides.</p></details>
-        <details><summary><h3>Does it cost anything?</h3></summary><p>HipedUp is free to use and runs in any modern web browser.</p></details>
+      <div class="band faq-band">
+        <div class="faq-say">
+          <h2>Questions</h2>
+          <p>HipedUp is free, with no sign-in. Your files are read in your browser and never leave your device.</p>
+          <button class="btn btn-primary" id="to-top" type="button">Print slides</button>
+        </div>
+        <div class="faq">
+          <details><summary><h3>How do I print dark PDF slides without wasting ink?</h3></summary><p>Open the PDF in HipedUp and keep the default style. Black and dark-coloured backgrounds become white and the text turns dark, so the printer only spends ink on the writing and diagrams.</p></details>
+          <details><summary><h3>Are my files uploaded anywhere?</h3></summary><p>No. Your PDFs are read and processed inside your browser tab and never leave your device. There is no account and no upload limit.</p></details>
+          <details><summary><h3>How many slides can I put on one page?</h3></summary><p>Ready-made layouts hold 1 to 9 slides per sheet, or you can set your own rows and columns. Use A4 or Letter paper in portrait or landscape, with margins from 3 to 25 mm. Many layouts leave space for your own notes, blank, ruled or dotted.</p></details>
+          <details><summary><h3>Can I print my slides as a booklet?</h3></summary><p>Yes. Turn on Booklet under Print layout and pick how many slides go on each page. HipedUp puts the pages in the right order, so you print on both sides, fold the sheets together and staple them. If your printer prints one side at a time, it tells you which pages to print first.</p></details>
+          <details><summary><h3>Will my diagrams and highlights survive?</h3></summary><p>Yes. White diagram boxes are detected and left alone, and coloured pen and highlighter ink is deepened so it still shows up in print.</p></details>
+          <details><summary><h3>Can I remove a channel logo or watermark?</h3></summary><p>Yes. Draw up to 8 boxes, ovals or free shapes over logos and watermarks on one page. They are cleared on every page, and each one follows its logo if it moves a little from slide to slide.</p></details>
+          <details><summary><h3>Is it HipedUp or Hyped Up?</h3></summary><p>It's HipedUp, spelled H-I-P-E-D-U-P, at hipedup.com. People often type it as Hyped Up, HypedUp or Hiped Up, and they all mean the same free tool for printing dark lecture slides.</p></details>
+          <details><summary><h3>Does it cost anything?</h3></summary><p>HipedUp is free to use and runs in any modern web browser.</p></details>
+        </div>
       </div>
     </section>
 

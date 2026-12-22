@@ -1,9 +1,9 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { placeMasks } from "./track.js?v=3813c35b75";
-import { maskRegion, shiftMask } from "./zones.js?v=3813c35b75";
-import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=3813c35b75";
+import { placeMasks } from "./track.js?v=984a3af713";
+import { maskRegion, shiftMask } from "./zones.js?v=984a3af713";
+import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=984a3af713";
 
 export const INK_WINDOW = Object.fromEntries(Object.entries(WEIGHTS).map(([id, w]) => [id, w.window]));
 

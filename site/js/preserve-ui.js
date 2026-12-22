@@ -1,6 +1,6 @@
 // Keep diagrams on screen: green marks over the preview, the Preserved switch with its reason, a badge on each
 // thumbnail and the count above them. Also checks every slide in the background after an upload.
-import { applyChoice, findKept, foundOn, isKept, whyKept } from "./preserve.js?v=3813c35b75";
+import { applyChoice, findKept, foundOn, isKept, whyKept } from "./preserve.js?v=984a3af713";
 
 const $ = (sel) => document.querySelector(sel);
 const idle = () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 1000 }) : setTimeout(r, 120)));
