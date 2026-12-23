@@ -1,13 +1,13 @@
 // Shared pieces for the HipedUp tool pages: file intake, PDF loading, thumbnails, drag-to-reorder,
 // ranges, downloads, ZIP and the progress/result panel.
-import { openPdf, PdfOpenError, renderPage, TOO_BIG } from "../engine.js?v=216aa49f6d";
+import { openPdf, PdfOpenError, renderPage, TOO_BIG } from "../engine.js?v=81f1a491c7";
 import { PDFDocument } from "../../vendor/pdf-lib.esm.min.js";
-import { safeFileName } from "../safe-name.js?v=216aa49f6d";
-import { removeActiveContent } from "../safe-pdf.js?v=216aa49f6d";
+import { safeFileName } from "../safe-name.js?v=81f1a491c7";
+import { removeActiveContent } from "../safe-pdf.js?v=81f1a491c7";
 
 export { renderPage };
-export { $, $$, el, sortable, moveItem } from "./ui.js?v=216aa49f6d";
-import { $, $$, el } from "./ui.js?v=216aa49f6d";
+export { $, $$, el, sortable, moveItem } from "./ui.js?v=81f1a491c7";
+import { $, $$, el } from "./ui.js?v=81f1a491c7";
 export function formatBytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
@@ -106,12 +106,24 @@ export function closeSource(src) {
   src?.doc?.loadingTask?.destroy().catch(() => {});
 }
 
-/** pdf-lib copy of a source, for edits that keep pages as they are, without anything that runs by itself. Throws a readable error for encrypted files. */
+let leftOut = new Map(); // what libDoc took out of each file during this run
+/** pdf-lib copy of a source, for edits that keep pages as they are, without attachments or anything that runs by itself. Throws a readable error for encrypted files. */
 export async function libDoc(src) {
   const doc = await PDFDocument.load(src.bytes, { ignoreEncryption: true, updateMetadata: false });
   if (doc.isEncrypted) throw new Error(`${src.name} is encrypted, so its pages can't be edited. Remove the password first.`);
-  removeActiveContent(doc);
+  leftOut.set(src, removeActiveContent(doc));
   return doc;
+}
+/** Whether libDoc took anything out of this file. */
+export const isCleaned = (src) => Object.values(leftOut.get(src) || {}).some(Boolean);
+/** What the student should know is missing from the new PDF. */
+function leftOutHtml() {
+  let files = 0, sums = 0;
+  for (const x of leftOut.values()) { files += x.files; sums += x.sums; }
+  const parts = [];
+  if (files) parts.push(`${files} attached file${files === 1 ? " was" : "s were"} left out for safety. Your original still has ${files === 1 ? "it" : "them"}.`);
+  if (sums) parts.push(`${sums} form field${sums === 1 ? " no longer fills itself" : "s no longer fill themselves"} in, because ${sums === 1 ? "its" : "their"} script could not be checked. The values already there stay.`);
+  return parts.length ? `<span class="again">${parts.join(" ")}</span>` : "";
 }
 
 // ------------------------------------------------------------------ thumbnails
@@ -226,6 +238,7 @@ export function actionPanel() {
     },
     async run(job) {
       ctrl = new AbortController();
+      leftOut = new Map();
       btn.disabled = true;
       prog.hidden = false;
       result.hidden = true;
@@ -293,13 +306,14 @@ export function displaySize(box, rot) {
 }
 
 // ------------------------------------------------------------------ after a result
-import { toolBySlug, toolHref } from "./registry.js?v=216aa49f6d";
+import { toolBySlug, toolHref } from "./registry.js?v=81f1a491c7";
 /** Links to the tools that usually come next, shown under a finished result. */
+/** The end of a result: what was left out of the file, then links to other tools. */
 export function nextToolsHtml(slug) {
   const t = toolBySlug(slug);
   const links = (t?.related || []).map(toolBySlug).filter(Boolean)
     .map((r) => `<a href="${toolHref(r)}">${escapeHtml(r.name)}</a>`).join("");
-  return links ? `<div class="next-tools"><span>Next, you could:</span>${links}</div>` : "";
+  return leftOutHtml() + (links ? `<div class="next-tools"><span>Next, you could:</span>${links}</div>` : "");
 }
 /** A segmented control (.segs with buttons[data-v]). Returns { get value, set value }. */
 export function segs(id, onChange = () => {}) {

@@ -1,7 +1,7 @@
 // The cards under Quick: a ready or saved setup, drawn as the sheet it makes from the pages that are open.
-import { paperSheets } from "./booklet.js?v=216aa49f6d";
-import { resolveLayout } from "./layout.js?v=216aa49f6d";
-import { sheetNodes, svgEl } from "./sheet-ui.js?v=216aa49f6d";
+import { paperSheets } from "./booklet.js?v=81f1a491c7";
+import { resolveLayout } from "./layout.js?v=81f1a491c7";
+import { sheetNodes, svgEl } from "./sheet-ui.js?v=81f1a491c7";
 
 const span = (cls, text) => { const n = document.createElement("span"); n.className = cls; n.textContent = text; return n; };
 

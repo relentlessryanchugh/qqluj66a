@@ -1,7 +1,7 @@
 // Compress PDF: drop unreachable objects, pack objects into streams, and recompress images.
 // Text and vector drawings are never touched except at "max", which rebuilds pages as images.
 import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream } from "../../vendor/pdf-lib.esm.min.js";
-import { $, el, ICON, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, setupIntake, showError, showWorkspace } from "./kit.js?v=216aa49f6d";
+import { $, el, ICON, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, isCleaned, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, setupIntake, showError, showWorkspace } from "./kit.js?v=81f1a491c7";
 
 let files = []; // { src, out?: Uint8Array, kept?: bool }
 const panel = actionPanel();
@@ -220,7 +220,7 @@ $("#run").onclick = () => panel.run(async (signal, set) => {
     let bytes;
     try { bytes = await compress(f, level, gray, strip, signal, set, label); }
     catch (err) { if (err?.name === "AbortError") throw err; throw new Error(`${f.src.name}: ${err.message}`); }
-    f.kept = bytes.length >= f.src.size;
+    f.kept = bytes.length >= f.src.size && !isCleaned(f.src); // the original again, unless something unsafe was in it
     f.out = f.kept ? f.src.bytes : bytes;
     before += f.src.size;
     after += f.out.length;

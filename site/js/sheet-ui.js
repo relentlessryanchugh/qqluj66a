@@ -1,7 +1,7 @@
 // The sheet on screen: the outline drawing of a printed sheet, and the controls for its paper, lines, numbers,
 // margin and gap. What is drawn comes from the same shapes as the PDF (layout.js, sheet-styles.js).
-import { GAP_MM, MARGIN_MM, MM, NUM_CORNERS, cornerRadius, marginPt, placeOnSheet, resolveLayout, sheetDecor, slideNumberDecor } from "./layout.js?v=216aa49f6d";
-import { PAPER_STYLES, SEPARATORS, paperShapes, sheetOver } from "./sheet-styles.js?v=216aa49f6d";
+import { GAP_MM, MARGIN_MM, MM, NUM_CORNERS, cornerRadius, marginPt, placeOnSheet, resolveLayout, sheetDecor, slideNumberDecor } from "./layout.js?v=81f1a491c7";
+import { PAPER_STYLES, SEPARATORS, paperShapes, sheetOver } from "./sheet-styles.js?v=81f1a491c7";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { PDFDocument, PDFName, PDFString } from "../site/vendor/pdf-lib.esm.min.js";
 import { safeFileName } from "../site/js/safe-name.js";
 import { removeActiveContent } from "../site/js/safe-pdf.js";
+import { isPlainFormScript } from "../site/js/safe-form.js";
 import { sanitizeSettings } from "../site/js/settings.js";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url)), SITE = `${ROOT}site/`;
@@ -105,14 +106,64 @@ test("what runs by itself is taken out of a PDF; its links and pages stay", asyn
   doc.catalog.set(N("Names"), c.obj({ JavaScript: { Names: [PDFString.of("a"), c.register(js("named"))] }, Dests: { Names: [] } }));
   doc.catalog.set(N("AcroForm"), c.obj({ Fields: [], XFA: PDFString.of("<xdp/>") }));
   const saved = await PDFDocument.load(await doc.save()); // as it comes in: packed in object streams
-  assert.ok(removeActiveContent(saved) >= 8);
-  assert.equal(removeActiveContent(saved), 0, "nothing left the second time");
+  assert.ok(removeActiveContent(saved).active >= 8);
+  assert.deepEqual(removeActiveContent(saved), { active: 0, files: 0, sums: 0 }, "nothing left the second time");
   const text = Buffer.from(await saved.save({ useObjectStreams: false })).toString("latin1");
   assert.doesNotMatch(text, /JavaScript|Launch|cmd\.exe|XFA|alert|\(open\)|named|indirect/i);
   assert.match(text, /https:\/\/example\.com\/a/);
   assert.match(text, /\/GoTo/);
   assert.match(text, /\/Dests/);
   assert.equal(saved.getPageCount(), 2);
+});
+
+test("attached files are taken out with their contents; what a page itself uses stays", async () => {
+  const doc = await PDFDocument.create(), c = doc.context, page = doc.addPage([200, 200]);
+  for (const n of ["listed", "panel"]) await doc.attach(Buffer.from(`SECRET-${n}`), `${n}.exe`, { mimeType: "application/octet-stream" });
+  await doc.flush();
+  const file = (text, name) => c.register(c.obj({ Type: "Filespec", F: PDFString.of(name), EF: { F: c.register(c.stream(text, { Type: "EmbeddedFile" })) } }));
+  const pin = c.register(c.obj({ Type: "Annot", Subtype: "FileAttachment", Rect: [0, 0, 9, 9], P: page.ref, FS: file("SECRET-pinned", "pin.exe") }));
+  const popup = c.register(c.obj({ Type: "Annot", Subtype: "Popup", Rect: [0, 0, 9, 9], Parent: pin }));
+  const film = c.register(c.obj({ Type: "Annot", Subtype: "Screen", Rect: [0, 0, 9, 9], A: { S: "Rendition", R: { S: "MR", C: { S: "MCD", D: file("FILM-data", "film.mp4") } } } }));
+  const link = c.register(c.obj({ Type: "Annot", Subtype: "Link", Rect: [0, 0, 9, 9], A: { S: "URI", URI: PDFString.of("https://example.com/a") } }));
+  page.node.set(N("Annots"), c.obj([pin, popup, film, link]));
+  page.node.set(N("AF"), c.obj([file("SECRET-data", "data.xml")]));
+  doc.catalog.set(N("StructTreeRoot"), c.obj({ Type: "StructTreeRoot", K: { Type: "OBJR", Obj: pin } })); // still points at the pin
+  doc.catalog.set(N("Collection"), c.obj({ View: "D" }));
+  const saved = await PDFDocument.load(await doc.save());
+  assert.deepEqual(removeActiveContent(saved), { active: 0, files: 4, sums: 0 });
+  const raw = await saved.save({ useObjectStreams: false }), text = Buffer.from(raw).toString("latin1");
+  assert.doesNotMatch(text, /\.exe|data\.xml|EmbeddedFiles|Collection|SECRET/);
+  assert.equal(text.match(/\/EmbeddedFile\b/g).length, 1, "the film on the page");
+  assert.match(text, /film\.mp4/);
+  const again = await PDFDocument.load(raw);
+  assert.equal(again.getPage(0).node.Annots().size(), 2);
+  assert.equal(again.getPageCount(), 1);
+});
+
+test("form sums that Acrobat writes itself stay; any other script goes", async () => {
+  const good = ['AFSimple_Calculate("SUM", new Array ("Text1", "Total \u00e9"));', "AFNumber_Format(2, 0, 0, 0, \"\", true);", "AFNumber_Keystroke(2,-1,0,0,'\\u20b9',true)", 'AFDate_FormatEx("mm/dd/yyyy");', "AFRange_Validate(true, 0, true, 100.5);",
+    'AFSimple_Calculate("PRD", ["a", "b"]);\r\n', '/** BVCALC a*(b+2)/100 EVCALC **/ event.value=(AFMakeNumber(getField("a").value)) * ((AFMakeNumber(getField("b").value)) + (2)) / (100)', 'event.value = -this.getField("a.b").value - .5;'];
+  for (const s of good) assert.ok(isPlainFormScript(s), s);
+  const bad = ["", "app.alert(1)", 'AFSimple_Calculate("SUM", app.launchURL("x"));', 'AFNumber_Format(2,0,0,0,"",true); app.alert(1)', 'event.value=getField("a").value; this.submitForm("https://x")', 'event.value=getField("a")["value"]', "event.value=1;x=2",
+    '/* a */ app.alert(1) /* " */', 'event.value=1 // "\napp.alert(1)', 'AFNumber_Format(2,0,0,0,"\\",true);app.alert("",1)', "event.value=`${app.alert(1)}`", "AFMakeNumber=app.alert", "AFNumber_Format=1", 'AFExecuteThisScript("x")', "eval('1')", 'event.value=getField("a").value.constructor("x")()', 'getField("a").value=1', "event.value=/\"/.source", `event.value=${"(".repeat(500)}1${")".repeat(500)}`, "x".repeat(30000), null];
+  for (const s of bad) assert.ok(!isPlainFormScript(s), String(s).slice(0, 80));
+  const slow = Date.now(); isPlainFormScript(`event.value=${"1+(".repeat(6000)}`); isPlainFormScript(`event.value=${"-".repeat(19000)}1`); isPlainFormScript(`AFNumber_Format(${"1,".repeat(9000)}`); assert.ok(Date.now() - slow < 3000, "no script makes the check slow");
+
+  const doc = await PDFDocument.create(), c = doc.context, page = doc.addPage([200, 200]), form = doc.getForm();
+  const act = (code, stream) => c.obj({ S: "JavaScript", JS: stream ? c.register(c.flateStream(code)) : PDFString.of(code.replace(/([\\()])/g, "\\$1")) });
+  [[good[0].replace("\u00e9", "e")], [good[6], true], ["app.alert('evil')"], ["app.alert('evil')", true]].forEach(([code, stream], i) => {
+    const f = form.createTextField(`f${i}`); f.setText(String(i)); f.addToPage(page, { x: 9, y: 40 * i, width: 50, height: 20 });
+    f.acroField.dict.set(N("AA"), c.obj({ C: act(code, stream), K: act("AFNumber_Keystroke(2,0,0,0,\"\",true);") }));
+  });
+  page.node.set(N("AA"), c.obj({ C: act("app.alert('evil page')") }));
+  const saved = await PDFDocument.load(await doc.save());
+  assert.deepEqual(removeActiveContent(saved), { active: 3, files: 0, sums: 2 });
+  const back = (await PDFDocument.load(await saved.save())).getForm(), script = (i) => back.getTextField(`f${i}`).acroField.dict.lookup(N("AA")).lookup(N("C")).lookup(N("JS"))?.decodeText();
+  assert.equal(script(0), good[0].replace("\u00e9", "e"));
+  assert.equal(script(1), good[6]);
+  assert.equal(script(2), undefined);
+  assert.equal(script(3), undefined);
+  assert.deepEqual([0, 1, 2, 3].map((i) => back.getTextField(`f${i}`).getText()), ["0", "1", "2", "3"], "the values stay");
 });
 
 /** The service worker with a stand-in for the browser around it. */

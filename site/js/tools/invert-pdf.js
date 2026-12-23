@@ -1,7 +1,7 @@
 // Invert PDF: dark mode (light pages), white background (dark pages) or every page. Vector, text stays sharp.
 import { BlendMode, PDFArray, PDFName, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../../vendor/pdf-lib.esm.min.js";
-import { isLightPage } from "../filters.js?v=216aa49f6d";
-import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, parseRanges, radioValue, rangesToIndices, renderPage, setupIntake, showError, showWorkspace, visibleBox } from "./kit.js?v=216aa49f6d";
+import { isLightPage } from "../filters.js?v=81f1a491c7";
+import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, parseRanges, radioValue, rangesToIndices, renderPage, setupIntake, showError, showWorkspace, visibleBox } from "./kit.js?v=81f1a491c7";
 
 let src = null, cur = 0;
 const light = new Map(); // page index -> is a light page
