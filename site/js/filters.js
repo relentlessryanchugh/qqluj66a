@@ -1,9 +1,11 @@
 // Pixel pipeline for PDF page images.
 // Works on RGBA Uint8ClampedArray buffers in place. Pure functions, no DOM, so it
 // runs in a Web Worker and in Node tests alike.
-import { placeMasks } from "./track.js?v=7ba52ac73e";
-import { maskRegion, shiftMask } from "./zones.js?v=7ba52ac73e";
-import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=7ba52ac73e";
+import { SOLID, cutSolid } from "./cutout.js?v=86e9ec159c";
+import { markerBands } from "./marker.js?v=86e9ec159c";
+import { placeMasks } from "./track.js?v=86e9ec159c";
+import { maskRegion, shiftMask } from "./zones.js?v=86e9ec159c";
+import { WEIGHTS, despeckle, evenTints, guardMask, inkWeight, isWhole, keepOnLight, ownTones, paintKept, picturesOf, pixelBox, refineKeep, splitKept, strokeGrow } from "./keep.js?v=86e9ec159c";
 
 export const INK_WINDOW = Object.fromEntries(Object.entries(WEIGHTS).map(([id, w]) => [id, w.window]));
 
@@ -267,13 +269,14 @@ function analysisCopy(px, w, h, W = ANALYSIS_W) {
  * coloured themes (purple, navy, chalkboard green, maroon) are each measured where they are.
  * Per cell: the mean colour around the 25th luma percentile when it is a flat, dark majority.
  * Cells that disagree with their neighbours (highlighter bars, pictures, light boxes) are
- * rejected and filled from the cells around them. Returns null when nothing looks like background.
+ * rejected and filled from the cells around them. pictures: boxes (shares of the page) the detector found: a dark
+ * shirt in one is no background. Returns null when nothing looks like background.
  */
-export function backgroundModel(px, w, h) {
+export function backgroundModel(px, w, h, pictures = null) {
   if (!w || !h) return null;
   // measured on a copy of a fixed size, so the preview and every export layout get the same model
   if (w >= 480 && w !== ANALYSIS_W) {
-    const a = analysisCopy(px, w, h), m = backgroundModel(a.px, a.w, a.h);
+    const a = analysisCopy(px, w, h), m = backgroundModel(a.px, a.w, a.h, pictures);
     if (m) { a.cw = m.cw; a.ch = m.ch; m.cw *= w / a.w; m.ch *= h / a.h; m.small = a; }
     return m;
   }
@@ -392,6 +395,16 @@ export function backgroundModel(px, w, h) {
   let valid = 0;
   for (let c = 0; c < n; c++) { if (reject[c]) ok[c] = 0; valid += ok[c]; }
   if (valid < Math.max(3, n * 0.08)) return null;
+  // cells inside a picture only count where the slide shows through it: they agree with the slide around it
+  const inside = new Uint8Array(n);
+  let free = valid;
+  for (const b of pictures || []) for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+    const c = gy * gw + gx, x = (gx + 0.5) / gw, y = (gy + 0.5) / gh;
+    if (ok[c] && !inside[c] && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) { inside[c] = 1; free--; }
+  }
+  const own = free < valid && free >= Math.max(3, n * 0.06) ? { Y: Y.slice(), U: U.slice(), V: V.slice() } : null;
+  const slide = ok.slice();
+  if (own) { for (let c = 0; c < n; c++) if (inside[c]) slide[c] = ok[c] = 0; valid = free; }
   // fill rejected / unknown cells from their valid neighbours, ring by ring
   const next = new Uint8Array(n);
   for (let pass = 0; pass < gw + gh && valid < n; pass++) {
@@ -409,6 +422,20 @@ export function backgroundModel(px, w, h) {
       }
     }
     ok.set(next);
+  }
+  if (own) {
+    const take = (c) => { Y[c] = own.Y[c]; U[c] = own.U[c]; V[c] = own.V[c]; inside[c] = 0; slide[c] = 1; };
+    const off = (c, q) => Math.abs(own.Y[c] - Y[q]) + Math.hypot(own.U[c] - U[q], own.V[c] - V[q]);
+    for (let c = 0; c < n; c++) if (inside[c] && off(c, c) < 9) take(c);
+    // from there in small steps: the slide's own shading behind a drawing without a box
+    for (let again = true; again;) {
+      again = false;
+      for (let c = 0; c < n; c++) {
+        if (!inside[c] || off(c, c) >= 34) continue;
+        const x = c % gw;
+        if ([x > 0 ? c - 1 : -1, x < gw - 1 ? c + 1 : -1, c - gw, c + gw].some((q) => q >= 0 && q < n && !inside[q] && slide[q] && off(c, q) < 7)) { take(c); again = true; }
+      }
+    }
   }
   let meanY = 0;
   for (let c = 0; c < n; c++) meanY += Y[c];
@@ -445,6 +472,7 @@ function bgSampler(model, w) {
 const C_FULL = 90;   // chroma (YCbCr units) of a fully saturated mark
 const SAT_REF = 60;  // chroma at which a mark counts as vivid
 const VIVID_Y = 92;  // printed luma of vivid ink: dark enough to read, light enough to stay colourful
+const PEN_LIFT = 0.5; // how much stronger a pale coloured stroke prints than it stood out on the slide
 const FILL_A = 0.3;  // ink strength of a flat coloured fill: a highlighter-light tint
 
 /**
@@ -541,6 +569,9 @@ function inkMap(px, w, h, model, clear, mono = false, monoLut = null) {
           else if (ink2[0] < 0.6) blend = (ink2[0] - 0.2) / 0.4;
         }
       }
+      // a coloured pen is paler than a white one: on white paper it needs more than its share of ink to be read
+      // (not dark colours, which are badges and banners of the slide itself)
+      if (clear && !mono && fi < 0 && a < 1) { const c = Math.hypot(ink[1], ink[2]) / Math.max(raw, 0.08), l = Math.min(1, (toY(r, g, b) - 45) / 25); if (l > 0) a = Math.pow(a, 1 - PEN_LIFT * Math.min(1, c / SAT_REF, a / FILL_A) * l); }
       markColour(raw, a, ink[1], ink[2], vivid, mono, out3);
       if (blend >= 0) {
         // the tint the fill itself prints as (cached per fill cell)
@@ -665,7 +696,7 @@ function fillHoles(mask, w, x0, y0, x1, y1, edge = null) {
     // phase 2: from everything reached, on through pixels in the slide's own colour
     head = 0; tail = 0;
     for (let k = 0; k < bw * bh; k++) if (seen[k]) queue[tail++] = k;
-    flood((x, y) => { const k = y * bw + x; if (edge.dv[k] < 12) push(x, y); });
+    flood((x, y) => { const k = y * bw + x; if (edge.dv[k] < Math.max(12, edge.noise)) push(x, y); });
   }
   if (edge) {
     const onEdge = (x, y) => (L && x === 0) || (R && x === bw - 1) || (T && y === 0) || (B && y === bh - 1);
@@ -692,7 +723,7 @@ function fillHoles(mask, w, x0, y0, x1, y1, edge = null) {
       // cut by the slide's edge), not a fifth of its box (the slide's own textured background)
       // a speck beside the outside (a grid line meeting the picture's edge) is the slide's
       const speck = outside && n < 64 * (w / 1400) * (w / 1400);
-      if (!speck && sum / n >= (touches ? 14 : 8) && (!touches || n < bw * bh * 0.2)) continue;
+      if (!speck && sum / n >= Math.max(touches ? 14 : 8, edge.noise * 0.7) && (!touches || n < bw * bh * 0.2)) continue;
       if (touches || n / Math.max(1, perim) > thin) for (let q = 0; q < n; q++) seen[list[q]] = 1;
     }
   }
@@ -782,7 +813,7 @@ function slideMargins(on, w, h, most) {
 }
 
 /** Keep the parts of a box that differ from the slide background (a picture without a box of its own). */
-function keepPicture(px, w, h, model, box, mask, detected = false, floor = 0.08) {
+function keepPicture(px, w, h, model, box, mask, detected = false, floor = 0.08, noise = 8) {
   let x0 = Math.max(0, Math.floor(box.x0)), y0 = Math.max(0, Math.floor(box.y0));
   let x1 = Math.min(w, Math.ceil(box.x1)), y1 = Math.min(h, Math.ceil(box.y1));
   if (x1 - x0 < 8 || y1 - y0 < 8) return false;
@@ -815,7 +846,7 @@ function keepPicture(px, w, h, model, box, mask, detected = false, floor = 0.08)
         lv[k] = Math.round(ink[0] * 255);
         dv[k] = Math.min(255, Math.abs(yy - bg[0]) + Math.hypot(CB * (px[i + 2] - yy) - bg[1], CR * (px[i] - yy) - bg[2]));
         yv[k] = yy;
-        if (ink[0] <= minInk) continue;
+        if (ink[0] <= minInk || (detected && dv[k] <= (yy > bg[0] ? noise * 2.2 : noise))) continue; // (lighter than the slide: its own texture)
         if (ink[0] < 0.15 && yy < bg[0] + 4) continue; // faint and not lighter than the slide: a shadow, not a dark part
         local[k] = 1; kept++; sumY += yy;
       }
@@ -858,7 +889,7 @@ function keepPicture(px, w, h, model, box, mask, detected = false, floor = 0.08)
       }
     }
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (local[(y - y0) * bw + x - x0]) mask[y * w + x] = 1;
-    fillHoles(mask, w, x0, y0, x1, y1, detected ? { h, dv } : null);
+    fillHoles(mask, w, x0, y0, x1, y1, detected ? { h, dv, noise } : null);
     return true;
   }
 }
@@ -1005,9 +1036,43 @@ function pictureInkFloor(px, w, h, model, pictures) {
   return Math.min(0.08, Math.max(0.03, (p + 1) / 100 + 0.02));
 }
 
+/** How far every pixel of a box is from the slide's background there, 0-255. */
+function farFromSlide(px, w, model, [x0, y0, x1, y1]) {
+  const S = bgSampler(model, w), bg = new Float32Array(3), out = new Uint8Array((x1 - x0) * (y1 - y0));
+  for (let y = y0, k = 0; y < y1; y++) {
+    S.row(y);
+    for (let x = x0; x < x1; x++, k++) {
+      const i = (y * w + x) * 4, l = toY(px[i], px[i + 1], px[i + 2]);
+      S.at(x, bg);
+      out[k] = Math.min(255, Math.abs(l - bg[0]) + Math.hypot(CB * (px[i + 2] - l) - bg[1], CR * (px[i] - l) - bg[2]));
+    }
+  }
+  return out;
+}
+
+/** The distance from its own background that the bare slide around the pictures reaches: grain, texture, faint icons. */
+function slideNoise(px, w, h, model, boxes) {
+  const S = bgSampler(model, w), bg = new Float32Array(3), hist = new Uint32Array(41);
+  let n = 0;
+  for (let y = 3; y < h; y += 7) {
+    S.row(y);
+    for (let x = 3; x < w; x += 7) {
+      if (boxes.some((b) => x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1)) continue;
+      const i = (y * w + x) * 4, l = toY(px[i], px[i + 1], px[i + 2]);
+      S.at(x, bg);
+      const d = Math.abs(l - bg[0]) + Math.hypot(CB * (px[i + 2] - l) - bg[1], CR * (px[i] - l) - bg[2]);
+      if (d <= 40) { hist[Math.floor(d)]++; n++; }
+    }
+  }
+  let cum = 0, p = 0;
+  while (p < 40 && cum + hist[p] < n * 0.92) cum += hist[p++];
+  return Math.min(14, Math.max(9, p + 5)); // (more is the blur round dense text, no texture)
+}
+
 /** Everything Keep diagrams protects on a dark page: light boxes, embedded images, floating pictures. */
 function keepMask(px, w, h, model, imageBoxes) {
-  const mask = regionMask(w, h, findDiagramRegions(px, w, h)) || new Uint8Array(w * h);
+  let loose = null; // the background as it is behind pictures without a box of their own
+  const mask = new Uint8Array(w * h), cut = [];
   const area = w * h;
   const boxes = [];
   for (const b of imageBoxes || []) {
@@ -1022,7 +1087,29 @@ function keepMask(px, w, h, model, imageBoxes) {
     : findPictureRegions(px, w, h, model);
   for (const b of found) boxes.push({ ...b, detected: true });
   const minInk = found.length ? pictureInkFloor(px, w, h, model, found) : 0.08;
-  for (const b of boxes) keepPicture(px, w, h, model, b, mask, !!b.detected, minInk);
+  const noise = boxes.some((b) => b.found) ? slideNoise(px, w, h, model, boxes) : 8;
+  const within = (b) => cut.some((q) => Math.max(0, Math.min(b.x1, q.x1) - Math.max(b.x0, q.x0)) * Math.max(0, Math.min(b.y1, q.y1) - Math.max(b.y0, q.y0)) > 0.7 * (b.x1 - b.x0) * (b.y1 - b.y0));
+  const solid = new Uint8Array(area), own = new Uint8Array(area); // cut out along straight sides; the blobs found here
+  let solids = false;
+  boxes.sort((a, b) => !!b.panel - !!a.panel);
+  for (const b of boxes) {
+    if (b.panel) { cut.push(b); continue; }
+    if (b.detected && within(b)) continue;
+    if (b.found && cutSolid(px, w, h, b, solid, { far: (...r) => farFromSlide(px, w, model, r), noise, opened: openMask, panels: cut.filter((q) => q.panel) })) { solids = true; if (b.light) cut.push(b); continue; }
+    keepPicture(px, w, h, b.found ? (loose ??= backgroundModel(px, w, h) || model) : model, b, b.found || !imageBoxes ? mask : own, !!b.detected || (!!b.found && b.type !== "question-box"), minInk, noise);
+  }
+  // a blob that is the end of something cut out (a highlighter drawn past a card's edge) is writing, not a picture
+  if (solids) {
+    const list = [];
+    const go = (j) => { if (own[j]) { own[j] = 0; list.push(j); } };
+    for (let j = 0; j < area; j++) if (solid[j]) { own[j] = 0; if (j % w) go(j - 1); if ((j + 1) % w) go(j + 1); if (j >= w) go(j - w); if (j + w < area) go(j + w); }
+    for (let k = 0; k < list.length; k++) { const j = list[k]; if (j % w) go(j - 1); if ((j + 1) % w) go(j + 1); if (j >= w) go(j - w); if (j + w < area) go(j + w); }
+  }
+  for (let j = 0; j < area; j++) if (own[j]) mask[j] = 1;
+  // light boxes; a card that was cut out along its own edges has nothing to add
+  const boxed = regionMask(w, h, findDiagramRegions(px, w, h).filter((r) => !within({ x0: r.minX, y0: r.minY, x1: r.maxX, y1: r.maxY })));
+  if (boxed) for (let j = 0; j < area; j++) if (boxed[j] && !mask[j]) mask[j] = 1;
+  for (let j = 0; j < area; j++) if (solid[j]) mask[j] = solid[j];
   for (let j = 0; j < area; j++) if (mask[j]) return mask;
   return null;
 }
@@ -1083,6 +1170,8 @@ function paperEdges(orig, keep, w, h, model) {
     S.row(y);
     for (let x = 0, j = y * w; x < w; x++, j++) {
       if (!keep[j] || !near[j]) continue;
+      // cut out along its own straight sides: only the blur of the edge itself, not the dark parts next to it
+      if (keep[j] === SOLID && !((x > 1 && !(keep[j - 1] && keep[j - 2])) || (x < w - 2 && !(keep[j + 1] && keep[j + 2])) || (y > 1 && !(keep[j - w] && keep[j - 2 * w])) || (y < h - 2 && !(keep[j + w] && keep[j + 2 * w])))) continue;
       let top = 0;
       for (let dy = -T; dy <= T; dy++) {
         const yy = y + dy;
@@ -1109,19 +1198,20 @@ function paperEdges(orig, keep, w, h, model) {
  * Returns false when the page's background is not dark after all, so the caller uses the plain invert.
  */
 function invertDarkPage(px, w, h, { gray, thr, post, preserve, windowSize, imageBoxes, regions, out }) {
-  const model = backgroundModel(px, w, h);
+  const pictures = regions ? picturesOf(regions) : null, model = backgroundModel(px, w, h, pictures);
   if (!model || model.meanY > 110) return false;
-  const pictures = regions ? picturesOf(regions) : null;
   const keep = !preserve || (pictures && !pictures.length) ? null
-    : keepMaskAt(px, w, h, model, pictures ? pictures.map((r) => ({ ...pixelBox(r, w, h), found: true })) : imageBoxes);
+    : keepMaskAt(px, w, h, model, pictures ? pictures.map((r) => ({ ...pixelBox(r, w, h), found: true, type: r.type, light: r.light, panel: r.panel })) : imageBoxes);
   const slide = keep && pictures ? px.slice() : null; // as it was, for telling the slide from the pictures on it
   const orig = keep ? px.slice() : null;
   if (keep) paperEdges(orig, keep, w, h, model);
   const keptRamp = thr ? rampLut(185, 230) : null;
+  if (model.small) markerBands(model.small, model.gw, model.gh, model.fill);
   inkMap(px, w, h, model, post || thr, gray, thr && !slide ? rampLut(150, 200) : null); // B&W: light tints straight to paper white
   if (slide) {
     // the detector decided what stays: everything else of the cut-out is printed like the rest of the slide
-    const inked = (j) => { const i = j * 4, p = keep[j] ? orig : px; return p[i] < 245 || p[i + 1] < 245 || p[i + 2] < 245; };
+    // (white letters inside a picture's box are marks as well: kept, they would vanish on the paper)
+    const inked = (j) => { const i = j * 4; return !!keep[j] || px[i] < 245 || px[i + 1] < 245 || px[i + 2] < 245; };
     const white = refineKeep(keep, slide, inked, w, h, regions);
     const tint = thr ? rampLut(150, 200) : null;
     for (let j = 0, i = 0; j < w * h; j++, i += 4) if (white[j]) px[i] = px[i + 1] = px[i + 2] = 255; else if (tint) px[i] = px[i + 1] = px[i + 2] = tint[px[i]];
@@ -1610,7 +1700,9 @@ export function processPage(px, w, h, msg) {
   // "auto" Smart Invert only flips dark pages; an already-light page keeps its background
   // (blank pages still go through applyFilters, which turns them pure white).
   let filters = mode.filters;
-  const blank = isBlank(px, w, h), light = blank || isLightPage(px, w, h);
+  // (a dark slide nearly covered by pasted light cards is still a dark one: the detector says so)
+  const margins = !!msg.preserveImages && !!msg.regions?.some((r) => r.margins);
+  const blank = isBlank(px, w, h), light = blank || (!margins && isLightPage(px, w, h));
   if (mode.auto && !msg.invertAll && filters.includes("invert") && !blank && light) filters = filters.filter((f) => f !== "invert");
   // Deepen faint ink runs first, so the style filters (which clear faint marks as background) see the stronger marks
   if (ft?.deepenInk && !blank) deepenInk(px, w, h, !light);

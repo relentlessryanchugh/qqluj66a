@@ -1,5 +1,5 @@
 // Sheet geometry, render scale and encoder settings.
-import { BOOKLET_PRINT, paperSheets, printedSides } from "./booklet.js?v=7ba52ac73e";
+import { BOOKLET_PRINT, paperSheets, printedSides } from "./booklet.js?v=86e9ec159c";
 
 export const MM = 2.83464567; // points per millimetre
 export const PAPER = {

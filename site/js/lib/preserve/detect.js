@@ -8,8 +8,9 @@
 //      shading and edge directions; high-scoring cells that touch become photos, illustrations or cards;
 //   3. outside those, what the ink encloses tells drawings (round or odd shapes), frames and tables (rectangles)
 //      from handwriting, which encloses nothing larger than the inside of a letter.
-import { PRESERVE_CONFIG } from "./config.js?v=7ba52ac73e";
-import { boxArea, isFlattened, overlap } from "./structure.js?v=7ba52ac73e";
+import { PRESERVE_CONFIG } from "./config.js?v=86e9ec159c";
+import { darkMargins } from "../../cutout.js?v=86e9ec159c";
+import { boxArea, isFlattened, overlap } from "./structure.js?v=86e9ec159c";
 
 const luminance = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 const diff = (px, i, r, g, b) => Math.max(Math.abs(px[i] - r), Math.abs(px[i + 1] - g), Math.abs(px[i + 2] - b));
@@ -321,7 +322,9 @@ const describe = (regions) => Object.keys(NAMES).flatMap((t) => {
  */
 export function detectPage({ data: px, width: w, height: h, structure = null, pageIndex = 0 }, config = {}) {
   const cfg = { ...PRESERVE_CONFIG, ...config };
-  const bg = estimateBackground(px, w, h, cfg), side = Math.min(w, h);
+  // pasted cards can cover so much of a dark slide that their paper is its most common colour
+  const usual = estimateBackground(px, w, h, cfg), margins = usual.luminance < cfg.darkLuminance ? null : darkMargins(px, w, h);
+  const bg = margins ? { ...margins, luminance: luminance(margins.r, margins.g, margins.b) } : usual, side = Math.min(w, h);
   const field = backgroundField(px, w, h, bg, cfg), c = cfg.cell;
   const limit = Math.min(cfg.inkMax, Math.max(cfg.inkMin, field.noise * 2.5 + 5));
   const ink = new Uint8Array(w * h);
@@ -329,7 +332,14 @@ export function detectPage({ data: px, width: w, height: h, structure = null, pa
     const k = (Math.floor(y / c) * field.gw + Math.floor(x / c)) * 3;
     if (diff(px, j * 4, field.field[k], field.field[k + 1], field.field[k + 2]) > limit) ink[j] = 1;
   }
-  const solid = solidPixels(ink, w, h, cfg.bodyRadius);
+  const solid = solidPixels(ink, w, h, cfg.bodyRadius), core = solidPixels(ink, w, h, cfg.bodyCore);
+  // letters are pale strokes on the slide: kept as they are they would vanish on white paper
+  const lettering = (b, least = cfg.minCore) => {
+    if (bg.luminance >= cfg.darkLuminance) return false;
+    let n = 0;
+    for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) n += core[y * w + x];
+    return n < (b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1) * least;
+  };
   const found = [];
   const add = (b, type, confidence, extra = {}) => found.push({ x: b.x0 / w, y: b.y0 / h, w: (b.x1 - b.x0 + 1) / w, h: (b.y1 - b.y0 + 1) / h, type, confidence, lineArt: false, ...extra });
 
@@ -355,7 +365,7 @@ export function detectPage({ data: px, width: w, height: h, structure = null, pa
       const b = tighten(ink, w, { x0: g.x0 * c, y0: g.y0 * c, x1: Math.min(w, (g.x1 + 1) * c) - 1, y1: Math.min(h, (g.y1 + 1) * c) - 1 });
       const d = dominant(px, w, b); // the paper: bright, and most of the card (big bright letters sit on the dark page)
       if (luminance(d.r, d.g, d.b) < cfg.cardLuminance || d.share < cfg.cardPaper) continue;
-      add(b, "question-box", 0.9, { card: true });
+      add(b, "question-box", 0.9, { card: true, light: Math.max(d.r, d.g, d.b) - Math.min(d.r, d.g, d.b) <= cfg.cardTint }); // (a green leaf is no paper)
       for (let y = Math.max(0, g.y0 - 1); y <= Math.min(gh - 1, g.y1 + 1); y++) for (let x = Math.max(0, g.x0 - 1); x <= Math.min(gw - 1, g.x1 + 1); x++) cells[y * gw + x] = 0;
     }
   }
@@ -364,12 +374,17 @@ export function detectPage({ data: px, width: w, height: h, structure = null, pa
     const b = tighten(ink, w, reach(solid, w, h, { x0: g.x0 * c, y0: g.y0 * c, x1: Math.min(w, (g.x1 + 1) * c) - 1, y1: Math.min(h, (g.y1 + 1) * c) - 1 }, c));
     let visual = 0, sum = 0;
     for (let y = g.y0; y <= g.y1; y++) for (let x = g.x0; x <= g.x1; x++) { const k = y * gw + x; if (cellLabels[k] === g.label && score[k] >= cfg.visualScore) { visual++; sum += score[k]; } }
+    if (lettering(b)) continue;
     const fill = rowFill(cellLabels, gw, g), d = dominant(px, w, b);
     const contrast = Math.max(Math.abs(d.r - bg.r), Math.abs(d.g - bg.g), Math.abs(d.b - bg.b));
     const covered = g.n / ((g.x1 - g.x0 + 1) * (g.y1 - g.y0 + 1));
+    if (bg.luminance < cfg.darkLuminance && d.share >= cfg.cardFill && luminance(d.r, d.g, d.b) <= bg.luminance) continue; // a black patch painted over something
+    if (d.share >= cfg.cardFill && contrast >= cfg.cardContrast && lettering(b, cfg.cardCore)) continue;
+    const picture = visual >= cfg.minVisualCells && visual >= g.n * cfg.minVisualShare;
     if (d.share >= cfg.cardFill && contrast >= cfg.cardContrast && g.y1 > g.y0 && fill >= cfg.cardSolid) {
-      add(b, "question-box", Math.min(0.95, 0.55 + d.share * 0.4), { card: true, fill: d });
-    } else if (visual >= cfg.minVisualCells && visual >= g.n * cfg.minVisualShare) {
+      // a dark panel (a heading's pill, a dark card with bright writing) is converted like the slide it lies on
+      add(b, "question-box", Math.min(0.95, 0.55 + d.share * 0.4), { card: true, fill: d, panel: bg.luminance < cfg.darkLuminance && luminance(d.r, d.g, d.b) < cfg.darkPanel });
+    } else if (picture) {
       add(b, covered >= cfg.photoFill ? "photo" : "illustration", Math.min(0.97, 0.4 + sum / visual * 0.5 + Math.min(0.2, visual / 200)));
     }
   }
@@ -400,15 +415,22 @@ export function detectPage({ data: px, width: w, height: h, structure = null, pa
   // next to no background at all: a cover slide or a full-page picture, kept as one piece
   let paper = 0;
   for (let j = 0; j < ink.length; j++) if (!ink[j]) paper++;
-  if (paper < w * h * cfg.minPaper && found.some((r) => !r.lineArt)) found.push({ x: 0, y: 0, w: 1, h: 1, type: "photo", confidence: 0.6, lineArt: false });
+  // (not pasted light cards that leave little of a dark slide: they are kept, the slide around them turns white)
+  const dark = bg.luminance < cfg.darkLuminance, cards = found.reduce((sum, r) => sum + (r.light ? boxArea(r) : 0), 0);
+  if (!margins && cards < 0.4 && paper < w * h * cfg.minPaper && found.some((r) => !r.lineArt)) found.push({ x: 0, y: 0, w: 1, h: 1, type: "photo", confidence: 0.6, lineArt: false });
 
   if (structure && !flattened) for (const t of vectorGroups(structure.paths, cfg)) found.push({ ...t, lineArt: true });
 
   let regions = found.filter((r) => Math.min(r.w * w, r.h * h) >= side * cfg.minSide && boxArea(r) >= cfg.minArea);
-  regions = mergeRegions(regions, cfg.mergeOverlap).map((r) => {
+  regions = mergeRegions(regions, cfg.mergeOverlap);
+  if (dark && regions.some((r) => r.type === "illustration" && !r.lineArt && !r.card && !r.embedded && boxArea(r) >= cfg.coverArt)) regions = [{ x: 0, y: 0, w: 1, h: 1, type: "illustration", confidence: 0.7, lineArt: false }];
+  regions = regions.map((r) => {
     const px0 = (cfg.pad * side) / w, py0 = (cfg.pad * side) / h;
     const x = Math.max(0, r.x - px0), y = Math.max(0, r.y - py0);
     const out = { x, y, w: Math.min(1, r.x + r.w + px0) - x, h: Math.min(1, r.y + r.h + py0) - y, type: r.type, confidence: r.confidence, lineArt: !!r.lineArt };
+    if (r.light) out.light = true; // a light card on a dark slide
+    else if (r.panel) out.panel = true;
+    if ((margins || cards >= 0.4) && !out.lineArt) out.margins = true; // and the slide is dark although most of it is covered
     if (boxArea(out) >= cfg.wholePage && !out.lineArt && !r.card) Object.assign(out, { x: 0, y: 0, w: 1, h: 1 });
     if (structure && !flattened && r.lineArt && structure.paths.filter((p) => boxArea(p) < 0.5 && overlap(p, out) > 0).length >= cfg.minPaths) out.confidence = Math.min(0.97, out.confidence + 0.1);
     for (const key of ["x", "y", "w", "h", "confidence"]) out[key] = Math.round(out[key] * 1e4) / 1e4;
