@@ -16,7 +16,6 @@ const home = readFileSync(path.join(SITE, "index.html"), "utf8");
 const BRAND = home.match(/<a class="brand"[\s\S]*?<\/a>/)[0];
 const PILL = home.match(/<span class="privacy-pill"[\s\S]*?<\/span>/)[0];
 const THEME = home.match(/<button class="theme-btn"[\s\S]*?<\/button>/)[0];
-const ANALYTICS = home.match(/<!-- Cloudflare Web Analytics -->[\s\S]*?<!-- End Cloudflare Web Analytics -->/)[0];
 
 const nav = (current) => `<nav class="topnav" aria-label="Main">
       <a href="/"${current === "home" ? ' aria-current="page"' : ""}>Print slides</a>
@@ -65,7 +64,7 @@ function head({ title, description, url, schema, extraCss = true }) {
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com/beacon.min.js; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com/cdn-cgi/rum; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(title)}</title>
@@ -308,7 +307,6 @@ function toolPage(t) {
     </div>
   </main>
   ${footer()}
-  ${ANALYTICS}
 </body>
 </html>
 `;
@@ -339,7 +337,6 @@ function hubPage() {
     <p class="hub-empty" id="empty" hidden>No tool matches that search.</p>
   </main>
   ${footer()}
-  ${ANALYTICS}
 </body>
 </html>
 `;
@@ -397,7 +394,7 @@ const between = (src, name, content) => {
 };
 if (!h.includes("<!-- nav:start -->")) h = h.replace(/(<a class="brand"[\s\S]*?<\/a>)/, "$1\n    <!-- nav:start --><!-- nav:end -->");
 if (!h.includes("css/tools.css")) h = h.replace('<link rel="stylesheet" href="css/app.css">', '<link rel="stylesheet" href="css/app.css">\n  <link rel="stylesheet" href="css/tools.css">');
-if (!h.includes("<!-- footer:start -->")) h = h.replace("  <!-- Cloudflare Web Analytics -->", "  <!-- footer:start --><!-- footer:end -->\n  <!-- Cloudflare Web Analytics -->");
+if (!h.includes("<!-- footer:start -->")) h = h.replace("</body>", "  <!-- footer:start --><!-- footer:end -->\n</body>");
 h = between(h, "nav", nav("home"));
 h = between(h, "grid", `\n        ${homeTools()}\n        `);
 h = between(h, "footer", footer());

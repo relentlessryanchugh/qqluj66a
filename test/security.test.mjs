@@ -16,13 +16,14 @@ const list = (dir, end) => readdirSync(dir, { recursive: true }).map((f) => f.re
 const pages = list(SITE, ".html").filter((f) => !f.startsWith("_local-test"));
 const N = (s) => PDFName.of(s);
 
-test("every page has the policy: no inline scripts, no other sites but the visit counter, no frames in other sites", () => {
+test("every page has the policy: no inline scripts, no other sites, no frames in other sites", () => {
   assert.ok(pages.length > 12);
   for (const f of pages) {
     const html = read(SITE + f), csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
     assert.ok(csp, `${f} has a policy`);
     assert.ok(!/<script|<link/.test(html.slice(0, html.indexOf("Content-Security-Policy"))), `${f}: the policy comes first`);
-    assert.doesNotMatch(csp, /unsafe-inline|'unsafe-eval'|\*|https?:\/\/(?!static\.cloudflareinsights\.com\/beacon\.min\.js|cloudflareinsights\.com\/cdn-cgi\/rum)/, f);
+    assert.doesNotMatch(csp, /unsafe-inline|'unsafe-eval'|\*|https?:/, f);
+    assert.doesNotMatch(html, /<(script|img|iframe|source|video|audio)\b[^>]*\bsrc=.(https?:)?\/\//i, `${f}: nothing comes from another site`);
     for (const need of ["object-src 'none'", "base-uri 'self'", "form-action 'none'", "frame-src 'none'"]) assert.ok(csp.includes(need), `${f}: ${need}`);
     for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) if (!attrs.includes("application/ld+json")) assert.equal(body.trim(), "", `${f}: inline script`);
     assert.doesNotMatch(html.replace(/<script[\s\S]*?<\/script>/g, ""), /<[^>]+\son[a-z]+\s*=|javascript:|\sstyle="/i, f);

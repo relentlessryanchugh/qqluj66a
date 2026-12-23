@@ -2,7 +2,7 @@
 // It never sends anything anywhere: it only serves this site's own files from the Cache API, and keeps shared
 // files in a local cache until the page picks them up.
 /* build:start (written by scripts/build-sw.mjs; do not edit by hand) */
-const VERSION = "dbd5e08c6b";
+const VERSION = "bdab2a8d38";
 const CORE = [
   "/404.html",
   "/add-page-numbers/",
@@ -345,7 +345,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // the analytics beacon and anything else goes straight out
+  if (url.origin !== self.location.origin) return; // nothing on the pages asks another site; if something does, it is not kept
   if (req.method === "POST" && url.pathname === SHARE_PATH) { event.respondWith(receiveShare(req)); return; }
   if (req.method !== "GET") return;
   if (req.mode === "navigate") { event.respondWith(page(req)); return; }
