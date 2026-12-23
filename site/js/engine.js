@@ -1,12 +1,12 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream, BlendMode, LineCapStyle, StandardFonts, appendBezierCurve, clip, closePath, concatTransformationMatrix, degrees, drawObject, endPath, fill, lineTo, moveTo, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=86e9ec159c";
-import { shiftMask, zoneRegions } from "./zones.js?v=86e9ec159c";
-import { placeMasks } from "./track.js?v=86e9ec159c";
-import { paperSheets, printSides } from "./booklet.js?v=86e9ec159c";
-import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=86e9ec159c";
-import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=86e9ec159c";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=216aa49f6d";
+import { shiftMask, zoneRegions } from "./zones.js?v=216aa49f6d";
+import { placeMasks } from "./track.js?v=216aa49f6d";
+import { paperSheets, printSides } from "./booklet.js?v=216aa49f6d";
+import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=216aa49f6d";
+import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=216aa49f6d";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -18,7 +18,7 @@ const PDFJS_ASSETS = {
 };
 
 // ------------------------------------------------------------------ documents
-/** Why a file could not be opened: "password", "no-pages" or "unreadable" (cause holds the pdf.js error). */
+/** Why a file could not be opened: "password", "no-pages", "too-heavy", "too-many", "too-large" or "unreadable" (cause holds the pdf.js error). */
 export class PdfOpenError extends Error {
   constructor(reason, cause) {
     super(`PDF could not be opened (${reason})`, { cause });
@@ -27,7 +27,12 @@ export class PdfOpenError extends Error {
   }
 }
 
+// More than this is not a set of notes: opening it would only freeze the tab or run it out of memory.
+const MAX_FILE_BYTES = 1024 ** 3, MAX_PDF_PAGES = 5000;
+export const TOO_BIG = { "too-heavy": "too big to open (over 1 GB)", "too-many": "too long to open (over 5,000 pages)" };
+
 export async function openPdf(file) {
+  if (file.size > MAX_FILE_BYTES) throw new PdfOpenError("too-heavy");
   const bytes = new Uint8Array(await file.arrayBuffer());
   // maxImageSize: pdf.js skips any embedded image above this many pixels instead of decoding it, so a crafted
   // PDF cannot exhaust memory (A4 scanned at 600 dpi is 35 MP)
@@ -41,6 +46,7 @@ export async function openPdf(file) {
   }
   try {
     if (doc.numPages === 0) throw new PdfOpenError("no-pages");
+    if (doc.numPages > MAX_PDF_PAGES) throw new PdfOpenError("too-many");
     // every page's displayed size (rotation applied): decks mix widescreen, A4 and rotated pages
     const pageSizes = [];
     for (let i = 1; i <= doc.numPages; i++) {
@@ -182,6 +188,7 @@ async function decodeImage(blob, w = 0, h = 0) {
 
 /** Open a JPG, PNG or WebP as a one-page source, sized so the default sharpness renders it at its own resolution. */
 export async function openImage(file) {
+  if (file.size > MAX_FILE_BYTES) throw new PdfOpenError("too-heavy");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const format = sniffImage(bytes);
   if (!format) throw new PdfOpenError("unreadable");
@@ -306,7 +313,7 @@ const abortError = (what = "Cancelled") => new DOMException(what, "AbortError");
 
 export class FilterPool {
   /** url: the worker script. It answers each job with { encoded }, { buffer } or, for any other output, { result }. */
-  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=86e9ec159c", import.meta.url)) {
+  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=216aa49f6d", import.meta.url)) {
     this.size = size;
     this.url = url;
     this.workers = new Set();

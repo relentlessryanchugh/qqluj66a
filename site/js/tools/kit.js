@@ -1,11 +1,13 @@
 // Shared pieces for the HipedUp tool pages: file intake, PDF loading, thumbnails, drag-to-reorder,
 // ranges, downloads, ZIP and the progress/result panel.
-import { openPdf, PdfOpenError, renderPage } from "../engine.js?v=86e9ec159c";
+import { openPdf, PdfOpenError, renderPage, TOO_BIG } from "../engine.js?v=216aa49f6d";
 import { PDFDocument } from "../../vendor/pdf-lib.esm.min.js";
+import { safeFileName } from "../safe-name.js?v=216aa49f6d";
+import { removeActiveContent } from "../safe-pdf.js?v=216aa49f6d";
 
 export { renderPage };
-export { $, $$, el, sortable, moveItem } from "./ui.js?v=86e9ec159c";
-import { $, $$, el } from "./ui.js?v=86e9ec159c";
+export { $, $$, el, sortable, moveItem } from "./ui.js?v=216aa49f6d";
+import { $, $$, el } from "./ui.js?v=216aa49f6d";
 export function formatBytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
@@ -81,7 +83,7 @@ export function setupIntake({ zone, input, accept = "pdf", onFiles, onReject = (
   });
 }
 
-const OPEN_FAILURES = { password: "is password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened", "too-large": "is too large to open (over 100 megapixels)" };
+const OPEN_FAILURES = { password: "is password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened", "too-large": "is too large to open (over 100 megapixels)", "too-heavy": `is ${TOO_BIG["too-heavy"]}`, "too-many": `is ${TOO_BIG["too-many"]}` };
 let nextSourceId = 1;
 /** Open PDFs with pdf.js. Returns { sources, errors[] }. */
 export async function openPdfs(files) {
@@ -104,10 +106,11 @@ export function closeSource(src) {
   src?.doc?.loadingTask?.destroy().catch(() => {});
 }
 
-/** pdf-lib copy of a source, for edits that keep pages as they are. Throws a readable error for encrypted files. */
+/** pdf-lib copy of a source, for edits that keep pages as they are, without anything that runs by itself. Throws a readable error for encrypted files. */
 export async function libDoc(src) {
   const doc = await PDFDocument.load(src.bytes, { ignoreEncryption: true, updateMetadata: false });
   if (doc.isEncrypted) throw new Error(`${src.name} is encrypted, so its pages can't be edited. Remove the password first.`);
+  removeActiveContent(doc);
   return doc;
 }
 
@@ -141,6 +144,7 @@ export class Thumbs {
 
 // ------------------------------------------------------------------ output
 export function download(data, name, type = "application/pdf") {
+  name = safeFileName(name);
   const blob = data instanceof Blob ? data : new Blob([data], { type });
   const url = URL.createObjectURL(blob);
   const a = el("a", { href: url, download: name, style: { display: "none" } });
@@ -171,8 +175,9 @@ export function makeZip(files) {
   const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
   const used = new Set();
   for (const f of files) {
-    let name = f.name, k = 2;
-    while (used.has(name.toLowerCase())) name = f.name.replace(/(\.[^.]+)?$/, ` (${k++})$1`);
+    const plain = safeFileName(f.name); // never a path: unpacking must stay in its own folder
+    let name = plain, k = 2;
+    while (used.has(name.toLowerCase())) name = plain.replace(/(\.[^.]+)?$/, ` (${k++})$1`);
     used.add(name.toLowerCase());
     const nameBytes = enc.encode(name);
     const crc = crc32(f.data), size = f.data.length;
@@ -199,10 +204,10 @@ export function makeZip(files) {
 
 /** Save several outputs: one file downloads directly, more go in a ZIP. files: [{ name, data, type? }]. */
 export function deliver(files, zipName) {
-  if (files.length === 1) return { blob: download(files[0].data, files[0].name, files[0].type), name: files[0].name };
+  if (files.length === 1) return { blob: download(files[0].data, files[0].name, files[0].type), name: safeFileName(files[0].name) };
   const zip = makeZip(files);
   download(zip, zipName);
-  return { blob: zip, name: zipName };
+  return { blob: zip, name: safeFileName(zipName) };
 }
 
 // ------------------------------------------------------------------ progress + result panel
@@ -288,7 +293,7 @@ export function displaySize(box, rot) {
 }
 
 // ------------------------------------------------------------------ after a result
-import { toolBySlug, toolHref } from "./registry.js?v=86e9ec159c";
+import { toolBySlug, toolHref } from "./registry.js?v=216aa49f6d";
 /** Links to the tools that usually come next, shown under a finished result. */
 export function nextToolsHtml(slug) {
   const t = toolBySlug(slug);

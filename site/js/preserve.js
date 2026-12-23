@@ -1,8 +1,8 @@
 // Keep diagrams: asks the detector (lib/preserve/) which parts of each slide to keep, once per slide, and applies the
 // choice made for that slide. The small render happens here, one at a time; the analysis runs in the filter workers.
-import { readPage, renderPage } from "./engine.js?v=86e9ec159c";
-import { ANALYSIS_WIDTH, DETECTOR_VERSION } from "./lib/preserve/config.js?v=86e9ec159c";
-import { readStructure } from "./lib/preserve/structure.js?v=86e9ec159c";
+import { readPage, renderPage } from "./engine.js?v=216aa49f6d";
+import { ANALYSIS_WIDTH, DETECTOR_VERSION } from "./lib/preserve/config.js?v=216aa49f6d";
+import { readStructure } from "./lib/preserve/structure.js?v=216aa49f6d";
 
 const results = new WeakMap(); // source -> Map(page index -> { job, urgent, found }); gone with the file
 const hashes = new WeakMap(); // source -> promise of its fingerprint

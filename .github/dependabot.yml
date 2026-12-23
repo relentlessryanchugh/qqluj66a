@@ -1,0 +1,8 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+  - package-ecosystem: npm # after an update, copy the new files to site/vendor too: npm test fails until they match
+    directory: /
+    schedule: { interval: monthly }

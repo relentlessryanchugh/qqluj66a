@@ -1,22 +1,23 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=86e9ec159c";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=86e9ec159c";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=86e9ec159c";
-import { keptFor } from "./preserve.js?v=86e9ec159c";
-import { keepControls } from "./preserve-ui.js?v=86e9ec159c";
-import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=86e9ec159c";
-import { setupControls } from "./setups.js?v=86e9ec159c";
-import { addedText, blankPages } from "./blank-pages.js?v=86e9ec159c";
-import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=86e9ec159c";
-import { inkControls } from "./ink-ui.js?v=86e9ec159c";
-import { paperSheets } from "./booklet.js?v=86e9ec159c";
-import { bindBooklet, syncBooklet } from "./booklet-ui.js?v=86e9ec159c";
-import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=86e9ec159c";
-import { sheetView } from "./sheet-view.js?v=86e9ec159c";
-import { workspaceUi } from "./workspace-ui.js?v=86e9ec159c";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=86e9ec159c";
-import { track } from "./analytics.js?v=86e9ec159c";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=86e9ec159c";
-import { PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi, twinPreset } from "./layout.js?v=86e9ec159c";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, TOO_BIG, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=216aa49f6d";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=216aa49f6d";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=216aa49f6d";
+import { keptFor } from "./preserve.js?v=216aa49f6d";
+import { keepControls } from "./preserve-ui.js?v=216aa49f6d";
+import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=216aa49f6d";
+import { setupControls } from "./setups.js?v=216aa49f6d";
+import { addedText, blankPages } from "./blank-pages.js?v=216aa49f6d";
+import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=216aa49f6d";
+import { inkControls } from "./ink-ui.js?v=216aa49f6d";
+import { paperSheets } from "./booklet.js?v=216aa49f6d";
+import { bindBooklet, syncBooklet } from "./booklet-ui.js?v=216aa49f6d";
+import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=216aa49f6d";
+import { sheetView } from "./sheet-view.js?v=216aa49f6d";
+import { workspaceUi } from "./workspace-ui.js?v=216aa49f6d";
+import { safeFileName } from "./safe-name.js?v=216aa49f6d";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=216aa49f6d";
+import { track } from "./analytics.js?v=216aa49f6d";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=216aa49f6d";
+import { PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi, twinPreset } from "./layout.js?v=216aa49f6d";
 
 const $ = (sel) => document.querySelector(sel);
 const INVERT_HINTS = {
@@ -50,10 +51,10 @@ function showLoadError(text) {
 const showSizeNote = (bytes) => document.querySelectorAll(".size-note").forEach((p) => { p.textContent = sizeNote(bytes); p.hidden = !p.textContent; });
 const openBytes = () => state.sources.reduce((sum, s) => sum + s.size, 0);
 
-const OPEN_FAILURES = { password: "password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened", "too-large": "too large to open (over 100 megapixels)" };
+const OPEN_FAILURES = { password: "password-protected", "no-pages": "has no pages", unreadable: "couldn't be opened", "too-large": "too large to open (over 100 megapixels)", ...TOO_BIG };
 
 const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
-const isImage = (f) => f.type in IMAGE_TYPES || /\.(jpe?g|png|webp)$/i.test(f.name);
+const isImage = (f) => Object.hasOwn(IMAGE_TYPES, f.type) || /\.(jpe?g|png|webp)$/i.test(f.name);
 
 async function addFiles(fileList) {
   const files = [...fileList].filter((f) => isPdf(f) || isImage(f));
@@ -1782,7 +1783,7 @@ async function dropEmptyFile(target) {
 
 function exportName() {
   const base = (state.sources[0]?.name || "notes").replace(/\.pdf$/i, "");
-  return `${base}${state.sources.length > 1 ? "-merged" : ""}${state.settings.booklet ? "-booklet" : "-print"}.pdf`;
+  return safeFileName(`${base}${state.sources.length > 1 ? "-merged" : ""}${state.settings.booklet ? "-booklet" : "-print"}.pdf`);
 }
 
 // The last PDF, kept so it can be saved again without building it again, until anything that changes it does.

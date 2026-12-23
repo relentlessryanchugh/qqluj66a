@@ -2,16 +2,16 @@
 // It never sends anything anywhere: it only serves this site's own files from the Cache API, and keeps shared
 // files in a local cache until the page picks them up.
 /* build:start (written by scripts/build-sw.mjs; do not edit by hand) */
-const VERSION = "c3b0d41b63";
+const VERSION = "e75127312f";
 const CORE = [
   "/404.html",
   "/add-page-numbers/",
   "/compress-pdf/",
   "/crop-pdf/",
-  "/css/app.css?v=86e9ec159c",
-  "/css/home.css?v=86e9ec159c",
-  "/css/tools.css?v=86e9ec159c",
-  "/css/workspace.css?v=86e9ec159c",
+  "/css/app.css?v=216aa49f6d",
+  "/css/home.css?v=216aa49f6d",
+  "/css/tools.css?v=216aa49f6d",
+  "/css/workspace.css?v=216aa49f6d",
   "/favicon.ico",
   "/favicon.svg",
   "/fonts/inter.woff2",
@@ -24,54 +24,57 @@ const CORE = [
   "/",
   "/invert-pdf/",
   "/jpg-to-pdf/",
-  "/js/analytics.js?v=86e9ec159c",
-  "/js/app.js?v=86e9ec159c",
-  "/js/blank-pages.js?v=86e9ec159c",
-  "/js/booklet-ui.js?v=86e9ec159c",
-  "/js/booklet.js?v=86e9ec159c",
-  "/js/cutout.js?v=86e9ec159c",
-  "/js/early.js?v=86e9ec159c",
-  "/js/engine.js?v=86e9ec159c",
-  "/js/file-order.js?v=86e9ec159c",
-  "/js/filter-worker.js?v=86e9ec159c",
-  "/js/filters.js?v=86e9ec159c",
-  "/js/home/landing.js?v=86e9ec159c",
-  "/js/home/slides.js?v=86e9ec159c",
-  "/js/ink-ui.js?v=86e9ec159c",
-  "/js/keep.js?v=86e9ec159c",
-  "/js/layout.js?v=86e9ec159c",
-  "/js/lib/preserve/config.js?v=86e9ec159c",
-  "/js/lib/preserve/detect.js?v=86e9ec159c",
-  "/js/lib/preserve/structure.js?v=86e9ec159c",
-  "/js/marker.js?v=86e9ec159c",
-  "/js/old-settings.js?v=86e9ec159c",
-  "/js/pill.js?v=86e9ec159c",
-  "/js/preserve-ui.js?v=86e9ec159c",
-  "/js/preserve.js?v=86e9ec159c",
-  "/js/pwa.js?v=86e9ec159c",
-  "/js/settings.js?v=86e9ec159c",
-  "/js/setup-cards.js?v=86e9ec159c",
-  "/js/setups.js?v=86e9ec159c",
-  "/js/sheet-styles.js?v=86e9ec159c",
-  "/js/sheet-ui.js?v=86e9ec159c",
-  "/js/sheet-view.js?v=86e9ec159c",
-  "/js/theme.js?v=86e9ec159c",
-  "/js/tools/add-page-numbers.js?v=86e9ec159c",
-  "/js/tools/compress-pdf.js?v=86e9ec159c",
-  "/js/tools/crop-pdf.js?v=86e9ec159c",
-  "/js/tools/hub.js?v=86e9ec159c",
-  "/js/tools/invert-pdf.js?v=86e9ec159c",
-  "/js/tools/jpg-to-pdf.js?v=86e9ec159c",
-  "/js/tools/kit.js?v=86e9ec159c",
-  "/js/tools/merge-pdf.js?v=86e9ec159c",
-  "/js/tools/organize-pdf.js?v=86e9ec159c",
-  "/js/tools/pdf-to-jpg.js?v=86e9ec159c",
-  "/js/tools/registry.js?v=86e9ec159c",
-  "/js/tools/split-pdf.js?v=86e9ec159c",
-  "/js/tools/ui.js?v=86e9ec159c",
-  "/js/track.js?v=86e9ec159c",
-  "/js/workspace-ui.js?v=86e9ec159c",
-  "/js/zones.js?v=86e9ec159c",
+  "/js/analytics.js?v=216aa49f6d",
+  "/js/app.js?v=216aa49f6d",
+  "/js/blank-pages.js?v=216aa49f6d",
+  "/js/booklet-ui.js?v=216aa49f6d",
+  "/js/booklet.js?v=216aa49f6d",
+  "/js/cutout.js?v=216aa49f6d",
+  "/js/early.js?v=216aa49f6d",
+  "/js/engine.js?v=216aa49f6d",
+  "/js/file-order.js?v=216aa49f6d",
+  "/js/filter-worker.js?v=216aa49f6d",
+  "/js/filters.js?v=216aa49f6d",
+  "/js/guard.js?v=216aa49f6d",
+  "/js/home/landing.js?v=216aa49f6d",
+  "/js/home/slides.js?v=216aa49f6d",
+  "/js/ink-ui.js?v=216aa49f6d",
+  "/js/keep.js?v=216aa49f6d",
+  "/js/layout.js?v=216aa49f6d",
+  "/js/lib/preserve/config.js?v=216aa49f6d",
+  "/js/lib/preserve/detect.js?v=216aa49f6d",
+  "/js/lib/preserve/structure.js?v=216aa49f6d",
+  "/js/marker.js?v=216aa49f6d",
+  "/js/old-settings.js?v=216aa49f6d",
+  "/js/pill.js?v=216aa49f6d",
+  "/js/preserve-ui.js?v=216aa49f6d",
+  "/js/preserve.js?v=216aa49f6d",
+  "/js/pwa.js?v=216aa49f6d",
+  "/js/safe-name.js?v=216aa49f6d",
+  "/js/safe-pdf.js?v=216aa49f6d",
+  "/js/settings.js?v=216aa49f6d",
+  "/js/setup-cards.js?v=216aa49f6d",
+  "/js/setups.js?v=216aa49f6d",
+  "/js/sheet-styles.js?v=216aa49f6d",
+  "/js/sheet-ui.js?v=216aa49f6d",
+  "/js/sheet-view.js?v=216aa49f6d",
+  "/js/theme.js?v=216aa49f6d",
+  "/js/tools/add-page-numbers.js?v=216aa49f6d",
+  "/js/tools/compress-pdf.js?v=216aa49f6d",
+  "/js/tools/crop-pdf.js?v=216aa49f6d",
+  "/js/tools/hub.js?v=216aa49f6d",
+  "/js/tools/invert-pdf.js?v=216aa49f6d",
+  "/js/tools/jpg-to-pdf.js?v=216aa49f6d",
+  "/js/tools/kit.js?v=216aa49f6d",
+  "/js/tools/merge-pdf.js?v=216aa49f6d",
+  "/js/tools/organize-pdf.js?v=216aa49f6d",
+  "/js/tools/pdf-to-jpg.js?v=216aa49f6d",
+  "/js/tools/registry.js?v=216aa49f6d",
+  "/js/tools/split-pdf.js?v=216aa49f6d",
+  "/js/tools/ui.js?v=216aa49f6d",
+  "/js/track.js?v=216aa49f6d",
+  "/js/workspace-ui.js?v=216aa49f6d",
+  "/js/zones.js?v=216aa49f6d",
   "/manifest.webmanifest",
   "/merge-pdf/",
   "/notes-enhancer/",
@@ -293,7 +296,19 @@ const EXTRA = [
 const CACHE = `hipedup-${VERSION}`;
 const SHARE_CACHE = "hipedup-shared";
 const SHARE_PATH = "/share-target/";
-const MAX_SHARED = 20;
+const MAX_SHARED = 20, MAX_SHARED_BYTES = 500 * 1024 ** 2; // files, and all of them together
+
+// The two workers read files that came from anywhere, and a page's policy does not cover a worker: it goes by its own
+// answer's headers, which GitHub Pages does not set. So this adds them: no code made from text, nothing from or to other sites.
+const WORKERS = /^\/(js\/filter-worker\.js|vendor\/pdfjs\/pdf\.worker\.min\.mjs)$/;
+const WORKER_POLICY = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
+function guarded(url, res) {
+  if (!res.ok || !WORKERS.test(new URL(url, self.location.origin).pathname)) return res;
+  const headers = new Headers(res.headers);
+  headers.set("content-security-policy", WORKER_POLICY);
+  headers.set("x-content-type-options", "nosniff");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
 
 // Install: the app shell, every page, script, stylesheet, font and icon, and the PDF engines (all or nothing),
 // then the rest of /vendor (cmaps, fonts and decoders pdf.js loads only for some PDFs), a few at a time; a file
@@ -301,7 +316,12 @@ const MAX_SHARED = 20;
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await cache.addAll(CORE.map((u) => new Request(u, { cache: "reload" })));
+    const fresh = await Promise.all(CORE.map(async (u) => {
+      const res = await fetch(new Request(u, { cache: "reload" }));
+      if (!res.ok) throw new Error(`${u}: ${res.status}`);
+      return [u, guarded(u, res)];
+    }));
+    await Promise.all(fresh.map(([u, res]) => cache.put(u, res)));
     const queue = [...EXTRA];
     const one = async () => {
       for (let u = queue.shift(); u; u = queue.shift()) {
@@ -333,13 +353,12 @@ self.addEventListener("fetch", (event) => {
 
 /** Pages: the network first, so a new version shows at once; the cached copy when offline or slow. */
 async function page(req) {
-  const cache = await caches.open(CACHE);
+  const cache = await caches.open(CACHE), url = new URL(req.url);
   try {
     const res = await Promise.race([fetch(req), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 4000))]);
-    if (res.ok) cache.put(req, res.clone()).catch(() => {});
+    if (res.ok) cache.put(url.pathname, res.clone()).catch(() => {}); // one copy a page, whatever follows the "?" in a link
     return res;
   } catch {
-    const url = new URL(req.url);
     return (await cache.match(url.pathname, { ignoreSearch: true })) || (await cache.match("/")) || Response.error();
   }
 }
@@ -349,9 +368,20 @@ async function asset(req) {
   const cache = await caches.open(CACHE);
   const hit = await cache.match(req);
   if (hit) return hit;
-  const res = await fetch(req);
-  if (res.ok && res.type === "basic" && !req.headers.has("range")) cache.put(req, res.clone()).catch(() => {});
+  const res = guarded(req.url, await fetch(req));
+  if (res.ok && (res.type === "basic" || res.type === "default") && !req.headers.has("range")) cache.put(req, res.clone()).catch(() => {});
   return res;
+}
+
+/** Whether a shared file is a PDF, JPG, PNG or WebP by its first bytes, whatever it is called. */
+async function isWanted(file) {
+  const b = new Uint8Array(await file.slice(0, 1024).arrayBuffer()), text = String.fromCharCode(...b);
+  return text.includes("%PDF-") || text.startsWith("\xff\xd8\xff") || text.startsWith("\x89PNG\r\n\x1a\n") || (text.startsWith("RIFF") && text.slice(8, 12) === "WEBP");
+}
+
+/** Another website can post a form here too, to put its own files in front of a student. A share comes from an app, not a page. */
+function fromAnotherSite(req) {
+  return /^https?:/.test(req.referrer) && new URL(req.referrer).origin !== self.location.origin;
 }
 
 /**
@@ -359,14 +389,16 @@ async function asset(req) {
  * sent anywhere) and the app opens with ?shared=<count>; app.js then loads them as if they had been dropped.
  */
 async function receiveShare(req) {
-  let n = 0;
+  let n = 0, bytes = 0;
+  if (fromAnotherSite(req)) return Response.redirect("/", 303);
   try {
     const form = await req.formData();
     const cache = await caches.open(SHARE_CACHE);
     for (const k of await cache.keys()) await cache.delete(k);
     for (const f of form.getAll("files")) {
-      if (!(f instanceof File) || !f.size || n >= MAX_SHARED) continue;
-      await cache.put(`/__shared/${n}`, new Response(f, { headers: { "content-type": f.type || "application/octet-stream", "x-file-name": encodeURIComponent(f.name || `Shared file ${n + 1}`) } }));
+      if (!(f instanceof File) || !f.size || n >= MAX_SHARED || bytes + f.size > MAX_SHARED_BYTES || !(await isWanted(f))) continue;
+      bytes += f.size;
+      await cache.put(`/__shared/${n}`, new Response(f, { headers: { "content-type": f.type || "application/octet-stream", "x-shared-at": String(Date.now()), "x-file-name": encodeURIComponent(f.name || `Shared file ${n + 1}`) } }));
       n++;
     }
   } catch { /* nothing usable was shared: the app says so */ }

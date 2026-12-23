@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com/beacon.min.js; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com/cdn-cgi/rum; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PDF to JPG: Convert PDF Pages to Images Free | HipedUp</title>
@@ -22,11 +22,12 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <script src="/js/theme.js?v=86e9ec159c"></script>
-  <link rel="stylesheet" href="/css/app.css?v=86e9ec159c">
-  <link rel="stylesheet" href="/css/tools.css?v=86e9ec159c">
+  <script src="/js/guard.js?v=216aa49f6d"></script>
+  <script src="/js/theme.js?v=216aa49f6d"></script>
+  <link rel="stylesheet" href="/css/app.css?v=216aa49f6d">
+  <link rel="stylesheet" href="/css/tools.css?v=216aa49f6d">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","@id":"https://hipedup.com/pdf-to-jpg/#app","name":"PDF to JPG by HipedUp","url":"https://hipedup.com/pdf-to-jpg/","description":"Convert PDF pages to JPG, PNG or WebP at up to 300 DPI. Choose pages, preview them, and download one image or a ZIP. Free and private.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (runs in a web browser)","browserRequirements":"Requires JavaScript and a modern web browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://hipedup.com/#organization"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"HipedUp","item":"https://hipedup.com/"},{"@type":"ListItem","position":2,"name":"Tools","item":"https://hipedup.com/tools/"},{"@type":"ListItem","position":3,"name":"PDF to JPG","item":"https://hipedup.com/pdf-to-jpg/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Which resolution should I pick?","acceptedAnswer":{"@type":"Answer","text":"150 DPI is fine for screens and sharing. Use 300 DPI for printing or zooming in on detail."}},{"@type":"Question","name":"JPG or PNG?","acceptedAnswer":{"@type":"Answer","text":"JPG makes smaller files and suits photos and slides. PNG is lossless and best for text, diagrams and screenshots."}},{"@type":"Question","name":"Can I convert just one page?","acceptedAnswer":{"@type":"Answer","text":"Yes. Click only that page and it downloads as a single image."}},{"@type":"Question","name":"Are my files uploaded?","acceptedAnswer":{"@type":"Answer","text":"No. Files are processed in your browser and never uploaded."}}]}]}</script>
-  <script type="module" src="/js/tools/pdf-to-jpg.js?v=86e9ec159c"></script>
+  <script type="module" src="/js/tools/pdf-to-jpg.js?v=216aa49f6d"></script>
 </head>
 <body data-tool="pdf-to-jpg">
   <header class="topbar">
