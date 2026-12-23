@@ -1,7 +1,7 @@
 // Invert PDF: dark mode (light pages), white background (dark pages) or every page. Vector, text stays sharp.
 import { BlendMode, PDFArray, PDFName, fill, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../../vendor/pdf-lib.esm.min.js";
-import { isLightPage } from "../filters.js?v=81f1a491c7";
-import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, parseRanges, radioValue, rangesToIndices, renderPage, setupIntake, showError, showWorkspace, visibleBox } from "./kit.js?v=81f1a491c7";
+import { isLightPage } from "../filters.js?v=f1d9b556db";
+import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, escapeHtml, formatBytes, latest, libDoc, nextToolsHtml, openPdfs, parseRanges, radioValue, rangesToIndices, renderPage, setupIntake, showError, showWorkspace, visibleBox } from "./kit.js?v=f1d9b556db";
 
 let src = null, cur = 0;
 const light = new Map(); // page index -> is a light page
@@ -45,18 +45,16 @@ async function shouldInvert(i, set) {
   return mode === "dark" ? l : !l;
 }
 
-let token = 0;
-async function draw() {
-  const t = ++token;
+const draw = latest(async (isNewest) => {
   const before = $("#before"), after = $("#after");
   const [w, h] = src.pageSizes[cur];
   const css = Math.min(($(".stage2").clientWidth - 60) / 2, (innerHeight * 0.52) * (w / h));
   await renderPage(src, cur, { width: Math.round(css * devicePixelRatio), canvas: before });
-  if (t !== token) return;
+  if (!isNewest()) return;
   let set = null;
   try { set = only(); } catch { /* shown next to the field */ }
   const inv = await shouldInvert(cur, set);
-  if (t !== token) return;
+  if (!isNewest()) return;
   after.width = before.width; after.height = before.height;
   const g = after.getContext("2d", { willReadFrequently: true });
   const canFilter = "filter" in CanvasRenderingContext2D.prototype;
@@ -71,7 +69,7 @@ async function draw() {
   for (const c of [before, after]) { c.style.width = `${css}px`; c.style.height = `${css * h / w}px`; }
   $("#after-cap").textContent = inv ? "Result" : "Result · this page stays as it is";
   $("#page-label").textContent = `Page ${cur + 1} of ${src.pageCount}`;
-}
+});
 
 /** Paint white under the page's own content, so blank areas invert too in every viewer. */
 function whiteUnderlay(doc, page, box) {

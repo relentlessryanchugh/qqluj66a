@@ -1,12 +1,12 @@
 // Document loading (pdf.js), filter worker pool and the print-ready PDF exporter (pdf-lib).
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
 import { PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream, BlendMode, LineCapStyle, StandardFonts, appendBezierCurve, clip, closePath, concatTransformationMatrix, degrees, drawObject, endPath, fill, lineTo, moveTo, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingRgbColor } from "../vendor/pdf-lib.esm.min.js";
-import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=81f1a491c7";
-import { shiftMask, zoneRegions } from "./zones.js?v=81f1a491c7";
-import { placeMasks } from "./track.js?v=81f1a491c7";
-import { paperSheets, printSides } from "./booklet.js?v=81f1a491c7";
-import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=81f1a491c7";
-import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=81f1a491c7";
+import { INK_WINDOW, isLightPage, tuneActive } from "./filters.js?v=f1d9b556db";
+import { shiftMask, zoneRegions } from "./zones.js?v=f1d9b556db";
+import { placeMasks } from "./track.js?v=f1d9b556db";
+import { paperSheets, printSides } from "./booklet.js?v=f1d9b556db";
+import { paperShapes, sheetNumberDecor, sheetOver, sheetUnder } from "./sheet-styles.js?v=f1d9b556db";
+import { JPEG_QUALITY, capViewport, cornerRadius, exportScale, inkWindowFor, notePageDecor, pickPipeline, placeOnSheet, resolveLayout, roundedRectPath, slideNumberDecor, slotDecor, isMobileDevice } from "./layout.js?v=f1d9b556db";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
 const PDFJS_ASSETS = {
@@ -313,7 +313,7 @@ const abortError = (what = "Cancelled") => new DOMException(what, "AbortError");
 
 export class FilterPool {
   /** url: the worker script. It answers each job with { encoded }, { buffer } or, for any other output, { result }. */
-  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=81f1a491c7", import.meta.url)) {
+  constructor(size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)), url = new URL("./filter-worker.js?v=f1d9b556db", import.meta.url)) {
     this.size = size;
     this.url = url;
     this.workers = new Set();

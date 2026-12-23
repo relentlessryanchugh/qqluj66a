@@ -1,10 +1,10 @@
 // Saved setups: the built-in ones, the student's own, and their controls.
 // A setup is a named set of settings: style, layout, numbers and sharpness (not the price per page). Built-in ones
 // set only what their name promises; the student's own keep everything, in localStorage["setups.v1"].
-import { fromEnhancer } from "./old-settings.js?v=81f1a491c7";
-import { setupCard } from "./setup-cards.js?v=81f1a491c7";
-import { presetById } from "./layout.js?v=81f1a491c7";
-import { sanitizeSettings } from "./settings.js?v=81f1a491c7";
+import { fromEnhancer } from "./old-settings.js?v=f1d9b556db";
+import { setupCard } from "./setup-cards.js?v=f1d9b556db";
+import { presetById } from "./layout.js?v=f1d9b556db";
+import { sanitizeSettings } from "./settings.js?v=f1d9b556db";
 
 export const SETUP_KEY = "setups.v1";
 export const MAX_SETUPS = 20;

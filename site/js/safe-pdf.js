@@ -3,7 +3,7 @@
 // none of this here, but the tools that keep a file's pages as they are would pass it on into the PDF they save. It is
 // taken out first.
 import { decodePDFRawStream, PDFArray, PDFDict, PDFHexString, PDFName, PDFRawStream, PDFRef, PDFStream, PDFString } from "../vendor/pdf-lib.esm.min.js";
-import { isPlainFormScript } from "./safe-form.js?v=81f1a491c7";
+import { isPlainFormScript } from "./safe-form.js?v=f1d9b556db";
 
 const N = (s) => PDFName.of(s);
 const S = N("S"), JS = N("JS"), URI = N("URI"), RENDITION = N("Rendition");

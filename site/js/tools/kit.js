@@ -1,13 +1,13 @@
 // Shared pieces for the HipedUp tool pages: file intake, PDF loading, thumbnails, drag-to-reorder,
 // ranges, downloads, ZIP and the progress/result panel.
-import { openPdf, PdfOpenError, renderPage, TOO_BIG } from "../engine.js?v=81f1a491c7";
+import { openPdf, PdfOpenError, renderPage, TOO_BIG } from "../engine.js?v=f1d9b556db";
 import { PDFDocument } from "../../vendor/pdf-lib.esm.min.js";
-import { safeFileName } from "../safe-name.js?v=81f1a491c7";
-import { removeActiveContent } from "../safe-pdf.js?v=81f1a491c7";
+import { safeFileName } from "../safe-name.js?v=f1d9b556db";
+import { removeActiveContent } from "../safe-pdf.js?v=f1d9b556db";
 
 export { renderPage };
-export { $, $$, el, sortable, moveItem } from "./ui.js?v=81f1a491c7";
-import { $, $$, el } from "./ui.js?v=81f1a491c7";
+export { $, $$, el, latest, sortable, moveItem } from "./ui.js?v=f1d9b556db";
+import { $, $$, el } from "./ui.js?v=f1d9b556db";
 export function formatBytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
@@ -306,7 +306,7 @@ export function displaySize(box, rot) {
 }
 
 // ------------------------------------------------------------------ after a result
-import { toolBySlug, toolHref } from "./registry.js?v=81f1a491c7";
+import { toolBySlug, toolHref } from "./registry.js?v=f1d9b556db";
 /** Links to the tools that usually come next, shown under a finished result. */
 /** The end of a result: what was left out of the file, then links to other tools. */
 export function nextToolsHtml(slug) {

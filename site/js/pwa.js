@@ -1,5 +1,5 @@
 // Offline support and the Android share target, page side. The worker itself is /sw.js.
-import { safeFileName } from "./safe-name.js?v=81f1a491c7";
+import { safeFileName } from "./safe-name.js?v=f1d9b556db";
 
 /** Install the service worker once the page has loaded, so it never competes with the first render. */
 export function registerServiceWorker() {

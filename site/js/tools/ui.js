@@ -1,7 +1,20 @@
 // Lightweight DOM helpers shared by every tool page (no PDF code).
-import { registerServiceWorker } from "../pwa.js?v=81f1a491c7";
+import { registerServiceWorker } from "../pwa.js?v=f1d9b556db";
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+/**
+ * Makes a preview's draw function safe to call at any time. Calls run one after another, so two never draw on the same
+ * canvas; of the calls that wait, only the newest runs. job gets isNewest(), to stop early when it is out of date.
+ */
+export function latest(job) {
+  let turn = 0, queue = Promise.resolve();
+  return () => {
+    const mine = ++turn, isNewest = () => mine === turn;
+    queue = queue.then(() => isNewest() ? job(isNewest) : undefined).catch((err) => { if (isNewest()) console.error(err); }); // out of date: its file may be closed
+    return queue;
+  };
+}
 
 /** el("button", { class: "btn", onclick }, "text", child). Strings are always added as text, never as markup. */
 export function el(tag, attrs = {}, ...kids) {

@@ -1,6 +1,6 @@
 // What a sheet looks like around its slides: the paper pattern behind them and the lines between them. Plain shapes
 // in PDF points (origin bottom-left, see layout.js), drawn by the PDF writer and by the sheet previews. Pure.
-import { MM, boxToSheet, marginPt, sheetDecor } from "./layout.js?v=81f1a491c7";
+import { MM, boxToSheet, marginPt, sheetDecor } from "./layout.js?v=f1d9b556db";
 
 export const PAPER_STYLES = [
   { id: "blank", label: "Blank" },

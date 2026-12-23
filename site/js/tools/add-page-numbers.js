@@ -1,8 +1,8 @@
 // Add page numbers: 6 positions, 5 formats, start number, skip/only pages, font, colour, size, edge distance.
 import { StandardFonts, degrees, rgb } from "../../vendor/pdf-lib.esm.min.js";
-import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, displaySize, displayToUser, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, parseRanges, rangesToIndices, renderPage, rotationOf, setupIntake, showError, showWorkspace, visibleBox } from "./kit.js?v=81f1a491c7";
+import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, displaySize, displayToUser, escapeHtml, formatBytes, latest, libDoc, nextToolsHtml, openPdfs, parseRanges, rangesToIndices, renderPage, rotationOf, setupIntake, showError, showWorkspace, visibleBox } from "./kit.js?v=f1d9b556db";
 
-let src = null, cur = 0, pos = "bc", drawn = -1, pending = null;
+let src = null, cur = 0, pos = "bc", drawn = -1;
 const MM = 2.83464567;
 const panel = actionPanel();
 const CSS_FONT = { Helvetica: "Helvetica, Arial, sans-serif", HelveticaBold: "Helvetica, Arial, sans-serif", TimesRoman: '"Times New Roman", Times, serif', Courier: '"Courier New", Courier, monospace' };
@@ -44,24 +44,17 @@ async function load(list) {
   update();
 }
 
-async function draw() {
-  if (drawn === cur) return;
-  const want = cur;
-  pending = (pending || Promise.resolve()).then(async () => {
-    if (want !== cur) return;
-    const c = $("#canvas");
-    const [w0, h0] = src.pageSizes[want];
-    const width = Math.round(Math.min($(".stage2").clientWidth - 40, innerHeight * 0.62 * (w0 / h0), 760) * devicePixelRatio);
-    await renderPage(src, want, { width, canvas: c });
-    const [w, h] = src.pageSizes[want];
-    const css = Math.min($(".stage2").clientWidth - 40, innerHeight * 0.62 * (w / h), 760);
-    c.style.width = `${css}px`;
-    c.style.height = `${css * h / w}px`;
-    drawn = want;
-    ghost();
-  });
-  await pending;
-}
+const draw = latest(async (isNewest) => {
+  const want = cur, c = $("#canvas"), [w, h] = src.pageSizes[want];
+  const css = Math.min($(".stage2").clientWidth - 40, innerHeight * 0.62 * (w / h), 760);
+  drawn = -1;
+  await renderPage(src, want, { width: Math.round(css * devicePixelRatio), canvas: c });
+  if (!isNewest()) return;
+  c.style.width = `${css}px`;
+  c.style.height = `${css * h / w}px`;
+  drawn = want;
+  ghost();
+});
 
 function ghost() {
   const g = $("#ghost"), o = opts();

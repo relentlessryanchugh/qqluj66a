@@ -1,8 +1,8 @@
 // Crop PDF: drag a crop box (same margins on every page) or auto-trim each page's empty border.
-import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, displaySize, displayToUser, escapeHtml, formatBytes, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, rotationOf, setupIntake, showError, showFor, showWorkspace, visibleBox } from "./kit.js?v=81f1a491c7";
+import { $, $$, actionPanel, baseName, checkAbort, closeSource, deliver, displaySize, displayToUser, escapeHtml, formatBytes, latest, libDoc, nextToolsHtml, openPdfs, radioValue, renderPage, rotationOf, setupIntake, showError, showFor, showWorkspace, visibleBox } from "./kit.js?v=f1d9b556db";
 
 const MM = 2.83464567;
-let src = null, cur = 0, drawn = -1;
+let src = null, cur = 0, drawn = ""; // drawn: which file, page and size is on the canvas
 let m = { t: 0, r: 0, b: 0, l: 0 }; // manual margins in points, on the page as displayed
 const autoCache = new Map(); // page index -> margins in points (before padding)
 const panel = actionPanel();
@@ -14,7 +14,7 @@ async function load(list) {
   if (!sources.length) return;
   closeSource(src);
   src = sources[0];
-  cur = 0; drawn = -1; m = { t: 0, r: 0, b: 0, l: 0 }; autoCache.clear();
+  cur = 0; m = { t: 0, r: 0, b: 0, l: 0 }; autoCache.clear();
   $("#fname").textContent = `${src.name} · ${src.pageCount} pages`;
   showWorkspace();
   update();
@@ -56,25 +56,27 @@ async function marginsFor(i) {
 }
 const applies = (i) => ({ all: true, odd: i % 2 === 0, even: i % 2 === 1, this: i === cur })[$("#apply").value];
 
-async function draw() {
-  if (drawn !== cur) {
-    const c = $("#canvas"), [w, h] = size(cur);
-    const avail = $(".stage2").clientWidth - 40;
-    const css = Math.min(avail, (window.innerHeight * 0.62) * (w / h));
+const draw = latest(async (isNewest) => {
+  const c = $("#canvas"), [w, h] = size(cur);
+  const css = Math.min($(".stage2").clientWidth - 40, (window.innerHeight * 0.62) * (w / h)), want = `${src.id} ${cur} ${css}`;
+  if (drawn !== want) {
+    drawn = "";
     await renderPage(src, cur, { width: Math.round(css * devicePixelRatio), canvas: c });
     c.style.width = `${css}px`;
     c.style.height = `${css * h / w}px`;
-    drawn = cur;
+    drawn = want;
+    if (!isNewest()) return;
   }
   const box = $("#cropbox"), s = scale(), [W, H] = size(cur);
   const g = applies(cur) ? await marginsFor(cur) : { t: 0, r: 0, b: 0, l: 0 };
+  if (!isNewest()) return;
   const mm = g || { t: 0, r: 0, b: 0, l: 0 };
   Object.assign(box.style, { left: `${mm.l * s}px`, top: `${mm.t * s}px`, width: `${(W - mm.l - mm.r) * s}px`, height: `${(H - mm.t - mm.b) * s}px` });
   box.style.pointerEvents = radioValue("mode") === "manual" && applies(cur) ? "" : "none";
   $$(".h", box).forEach((h) => { h.hidden = radioValue("mode") !== "manual"; });
   $("#dims").textContent = `${Math.round((W - mm.l - mm.r) / MM)} × ${Math.round((H - mm.t - mm.b) / MM)} mm${applies(cur) ? "" : " · not cropped"}`;
   $("#page-label").textContent = `Page ${cur + 1} of ${src.pageCount}`;
-}
+});
 
 function syncInputs() { for (const k of "tblr") $(`#m-${k}`).value = +(m[k] / MM).toFixed(1); }
 function update() { $("#pad-out").textContent = $("#pad").value; syncInputs(); if (src) draw(); }
@@ -124,7 +126,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") $("#prev").click();
   if (e.key === "ArrowRight") $("#next").click();
 });
-addEventListener("resize", () => { drawn = -1; if (src) draw(); });
+addEventListener("resize", () => { if (src) draw(); });
 $("#change").onclick = () => $("#file-input").click();
 setupIntake({ zone: $(".dropzone"), input: $("#file-input"), accept: "pdf", onFiles: load, onReject: showError });
 
