@@ -164,6 +164,7 @@
 .settings .group + .group { margin-top: -18px; border-top: 0; padding-top: 0; }
 .settings .group[open] { padding-bottom: 16px; }
 .settings .group summary { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0; list-style: none; font-size: 15px; }
+.settings .group > summary::before { content: none; }
 .settings .group summary::-webkit-details-marker { display: none; }
 .settings .group summary::after { content: ""; width: 8px; height: 8px; margin: -4px 4px 0 auto; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
 .settings .group[open] summary::after { transform: translateY(4px) rotate(225deg); }
@@ -186,8 +187,26 @@
 .job:disabled { opacity: .5; cursor: default; }
 .job b { font-size: 15px; }
 .job small { font-size: 13px; line-height: 1.4; color: var(--ink-2); }
-.setups { display: grid; justify-items: start; gap: 8px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
-.setups > :is(.field, details) { width: 100%; }
+.quick-head { display: grid; grid-template-rows: auto minmax(20px, auto); gap: 2px; }
+.quick-head :is(#quick-now, .setup-hint) { grid-area: 2 / 1; }
+.quick-head:has(.setup-hint:not([hidden])) #quick-now { visibility: hidden; }
+.quick-head b { font-size: 16px; }
+.quick-head .muted { font-size: 13px; }
+.quick-head .muted:empty { display: none; }
+.quick-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.quick-card { display: grid; grid-template-rows: 54px auto 1fr auto; justify-items: center; gap: 1px; padding: 8px 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink); text-align: center; cursor: pointer; }
+.quick-card:hover { border-color: var(--accent); }
+.quick-card svg { width: 100%; height: 100%; }
+.quick-card .sheet-num { fill: var(--muted); }
+.quick-name { margin-top: 5px; font-size: 14.5px; font-weight: 700; overflow-wrap: anywhere; }
+.quick-note { font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
+.quick-sheets { font-size: 12.5px; font-weight: 600; color: var(--accent-ink); }
+.quick-card[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.quick-card[aria-pressed="true"] .sheet-slot { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 22%, var(--card)); }
+.quick-card[aria-pressed="true"] .sheet-num { fill: var(--accent-ink); }
+.panels .setup-hint { margin: 0; font-size: 13px; }
+.settings .savings.ink { margin: 0 0 10px; }
+#setup-defaults { justify-self: start; }
 
 .export { grid-area: export; padding: 12px 20px 16px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); background: var(--card); max-height: 60vh; overflow-y: auto; }
 .export .btn-primary { min-height: 52px; border-radius: 14px; font-size: 16px; }
@@ -218,8 +237,11 @@
 .done .saved-stats dt { font-size: 13.5px; }
 .done .saved-stats dd { font-size: 30px; }
 .done .btn { min-height: 46px; border-radius: 12px; }
-.done :is(.after-export .btn, #share-btn) { flex: 1; }
-.done .after-export { margin-bottom: 8px; }
+.done .after-export .btn { flex: 1; white-space: nowrap; }
+.done .after-export { margin-bottom: 0; }
+.done :is(#open-btn, #done-close) { width: 100%; }
+.done .after-export, #done-close { margin-top: 8px; }
+.print-tip { margin: 12px 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
 
 @media (min-width: 901px) and (max-width: 1120px) {
   .workspace { grid-template-columns: 176px minmax(0, 1fr) 336px; }
@@ -273,6 +295,17 @@
   .tray-open .panels { visibility: visible; transition: height .32s var(--ease); }
   .tray-open :is(.export, .sheet-note, .keep-bar, .stage-actions, .zoom-bar) { display: none; }
   .tray-open .canvas-wrap { padding-bottom: 12px; }
+  .quick-open .export { display: block; border-top: 1px solid var(--line); }
+  .quick-open .export .savings { display: none; }
+  .quick-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .quick-card { grid-template-rows: 46px auto auto; padding: 8px 4px; }
+  .quick-note { display: none; } /* the drawing and the number of sheets say it */
+  .quick-name { font-size: 13px; line-height: 1.2; }
+  .quick-head { grid-template-rows: 0 minmax(20px, auto); gap: 0; margin-top: -4px; }
+  .quick-head b { overflow: hidden; } /* the tray's title says it */
+  .quick-head .link { min-height: 44px; margin-block: -12px; }
+  .quick-head:not(:has(.setup-hint:not([hidden]))):has(#quick-now:empty) { grid-template-rows: 0 0; }
+  .panels > section[data-panel="quick"] { gap: 12px; }
 
   /* while a logo is masked or a page edited: the page stays on top, and its tools scroll below it */
   .workspace:has(#editor:not([hidden]), #logo-bar:not([hidden])) :is(.settings, .keep-bar) { display: none; }

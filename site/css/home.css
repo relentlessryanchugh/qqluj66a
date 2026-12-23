@@ -156,3 +156,5 @@ body:has(#landing:not([hidden])) .site-footer { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) { .landing .dropzone:hover, .landing .dropzone.drag { transform: none; } }
 
 body:has(#landing:not([hidden])) .site-footer .inner { max-width: 1280px; }
+.waiting, .waiting :is(.dropzone, button) { cursor: progress; }
+.waiting .dropzone { opacity: .75; }

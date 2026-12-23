@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { if (store.full) throw new Error("full"); store.set(k, String(v)); }, removeItem: (k) => store.delete(k) };
 const { sanitizeSettings, loadSettings } = await import("../site/js/settings.js");
-const { MAX_SETUPS, SETUP_KEY, bringOverEnhancer, loadSetups } = await import("../site/js/setups.js");
+const { BUILT_IN_SETUPS, MAX_SETUPS, SETUP_KEY, bringOverEnhancer, loadSetups, withSetup } = await import("../site/js/setups.js");
 const { fromEnhancer } = await import("../site/js/old-settings.js");
-const { resolveLayout } = await import("../site/js/layout.js");
+const { presetById, resolveLayout } = await import("../site/js/layout.js");
+const { sheetsWith } = await import("../site/js/setup-cards.js");
 
 const bring = (old) => { store.clear(); store.set("enhancer.v1", JSON.stringify(old)); return bringOverEnhancer(loadSetups()); };
 const quiet = (fn) => { const warn = console.warn; console.warn = () => {}; try { return fn(); } finally { console.warn = warn; } };
@@ -97,4 +98,30 @@ test("margins under 3 mm become 3 mm, and odd values the old tool's own", () => 
   assert.equal(sanitizeSettings(fromEnhancer({ margin: 0 })).margin, 3);
   const s = sanitizeSettings(fromEnhancer({ margin: "x", gap: 99, paper: "<b>", separator: 4, dpi: 7, weight: "toString", layout: "constructor", per: 9 }));
   assert.deepEqual([s.margin, s.gap, s.paperStyle, s.separator, s.weight, s.presetId], [8, 20, "blank", "none", "standard", "1s-classic-center"]);
+});
+
+const ready = (id) => BUILT_IN_SETUPS.find((x) => x.id === id);
+test("ready setups name real layouts, and their cards count the paper", () => {
+  for (const x of BUILT_IN_SETUPS) if (x.s.presetId) assert.ok(presetById(x.s.presetId), x.name);
+  const sheets = (id, n) => sheetsWith(withSetup(ready(id), sanitizeSettings({}), null).made, n);
+  assert.deepEqual(["b:1up", "b:4up", "b:3up", "b:8up", "b:fold", "b:ink"].map((id) => sheets(id, 9)), [9, 3, 3, 2, 2, 9]);
+});
+
+test("trying ready setups one after another leaves nothing of the last behind", () => {
+  const mine = sanitizeSettings({ dpi: 300, paper: "letter", cutLines: true, costPerPage: 3 });
+  let t = withSetup(ready("b:8up"), mine, null);
+  assert.deepEqual([t.made.slideNumbers, t.made.pageNumbers, t.made.dpi, t.made.paper], [true, true, 300, "letter"]);
+  t = withSetup(ready("b:4up"), t.made, t);
+  assert.deepEqual([t.made.slideNumbers, t.made.pageNumbers, t.made.cutLines, t.made.presetId], [false, false, true, "4s-across-grid"]);
+  t = withSetup(ready("b:ink"), t.made, t); // sets a style alone: the layout just picked stays
+  assert.deepEqual([t.made.presetId, t.made.weight, t.made.filters.includes("threshold")], ["4s-across-grid", "fine", true]);
+  t = withSetup(ready("b:1up"), { ...t.made, costPerPage: 5 }, t); // a new price is not a change to the sheet
+  assert.deepEqual([t.made.weight, t.made.filters, t.made.costPerPage, t.base], ["standard", ["posterize"], 5, mine]);
+  const own = { ...t.made, slideNumbers: true }; // changed by hand since: that is what the next one builds on
+  assert.equal(withSetup(ready("b:4up"), own, t).made.slideNumbers, true);
+});
+
+test("a setup named like a newer ready one stays", () => {
+  store.clear(); store.set(SETUP_KEY, JSON.stringify([{ name: "Everyday", s: { dpi: 150 } }, { name: "8-up revision", s: {} }]));
+  assert.deepEqual(loadSetups().map((x) => x.name), ["Everyday"]);
 });

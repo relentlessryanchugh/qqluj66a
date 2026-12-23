@@ -1,22 +1,22 @@
-import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=969a6d82d1";
-import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=969a6d82d1";
-import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=969a6d82d1";
-import { keptFor } from "./preserve.js?v=969a6d82d1";
-import { keepControls } from "./preserve-ui.js?v=969a6d82d1";
-import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=969a6d82d1";
-import { setupControls } from "./setups.js?v=969a6d82d1";
-import { addedText, blankPages } from "./blank-pages.js?v=969a6d82d1";
-import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=969a6d82d1";
-import { inkControls } from "./ink-ui.js?v=969a6d82d1";
-import { paperSheets } from "./booklet.js?v=969a6d82d1";
-import { bindBooklet, syncBooklet } from "./booklet-ui.js?v=969a6d82d1";
-import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=969a6d82d1";
-import { sheetView } from "./sheet-view.js?v=969a6d82d1";
-import { workspaceUi } from "./workspace-ui.js?v=969a6d82d1";
-import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=969a6d82d1";
-import { track } from "./analytics.js?v=969a6d82d1";
-import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=969a6d82d1";
-import { PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi, twinPreset } from "./layout.js?v=969a6d82d1";
+import { FilterPool, IMAGE_TYPES, PdfOpenError, exportPdf, openImage, openPdf, renderPage } from "./engine.js?v=7ba52ac73e";
+import { MAX_MASKS, boundsOf, cleanMask, cleanZone, findObjectBox, moveZone, shiftMask, simplifyPath, toPolygon, zoneRegions, zonesOn } from "./zones.js?v=7ba52ac73e";
+import { findShift, greyImage, makeTemplate, sameShape, trackSize } from "./track.js?v=7ba52ac73e";
+import { keptFor } from "./preserve.js?v=7ba52ac73e";
+import { keepControls } from "./preserve-ui.js?v=7ba52ac73e";
+import { CURRENCIES, FILTER_ORDER, STYLE_FILTERS, loadSettings, saveSettings } from "./settings.js?v=7ba52ac73e";
+import { setupControls } from "./setups.js?v=7ba52ac73e";
+import { addedText, blankPages } from "./blank-pages.js?v=7ba52ac73e";
+import { fileList, moveItem, orderPages, sizeNote, pageArrows } from "./file-order.js?v=7ba52ac73e";
+import { inkControls } from "./ink-ui.js?v=7ba52ac73e";
+import { paperSheets } from "./booklet.js?v=7ba52ac73e";
+import { bindBooklet, syncBooklet } from "./booklet-ui.js?v=7ba52ac73e";
+import { bindSheetStyle, sheetNodes, svgEl, syncSheetStyle } from "./sheet-ui.js?v=7ba52ac73e";
+import { sheetView } from "./sheet-view.js?v=7ba52ac73e";
+import { workspaceUi } from "./workspace-ui.js?v=7ba52ac73e";
+import { registerServiceWorker, takeSharedFiles } from "./pwa.js?v=7ba52ac73e";
+import { track } from "./analytics.js?v=7ba52ac73e";
+import { INK_WINDOW, TUNE_DEFAULT, TUNE_RANGE, tuneActive } from "./filters.js?v=7ba52ac73e";
+import { PRESETS, chosenPreset, effectiveDpi, inkWindowFor, isMobileDevice, paperSavings, presetFor, presetsFor, resolveLayout, snapDpi, twinPreset } from "./layout.js?v=7ba52ac73e";
 
 const $ = (sel) => document.querySelector(sel);
 const INVERT_HINTS = {
@@ -121,6 +121,7 @@ function enterWorkspace() {
   syncControls();
   drawSheetPreview();
   selectPage(Math.min(state.current, state.pages.length - 1));
+  workspace.started();
 }
 
 const renderFiles = fileList({
@@ -539,7 +540,12 @@ async function refreshPresetThumbs() {
 }
 
 // ------------------------------------------------------------------ controls
-const setupUi = setupControls({ settings: () => state.settings, update: (s) => update(s, { presets: true }) });
+const setupUi = setupControls({
+  settings: () => state.settings, update: (s) => update(s, { presets: true }),
+  deck: () => ({ aspect: Number(deckAspect().toFixed(3)), pages: state.pages.filter((p) => p.include).length }),
+  now() { const n = chosenPreset(state.settings).slides; return `${n} slide${n === 1 ? "" : "s"} per ${state.settings.booklet ? "page" : "sheet"}`; },
+  picked: () => sheetUi.show(true),
+});
 const inkUi = inkControls((weight) => update({ weight }, { presets: true }));
 function syncControls() {
   const s = state.settings;
@@ -867,7 +873,9 @@ const sheetUi = sheetView({
 });
 
 const workspace = workspaceUi({
-  sheet: (on) => sheetUi.show(on), onSheet: () => sheetUi.on, full: () => sheetUi.full, picture: (c) => sheetUi.picture(c),
+  sheet: (on) => sheetUi.show(on), onSheet: () => sheetUi.on, full: () => sheetUi.full, picture: (c) => sheetUi.picture(c), open: openSaved,
+  // the sheet is laid out in millimetres: a printer that shrinks it to fit makes the slides smaller
+  tip: () => (state.settings.booklet ? $("#fold-print").textContent : `In the print window, choose ${state.settings.paper === "a4" ? "A4" : "Letter"} paper and “Actual size”.`),
   opened(name) { if (name === "layout") { revealCard($('#preset-track [aria-checked="true"]')); syncCarouselNav(); } }, // the strip has no size while its group is closed
 });
 
@@ -1537,6 +1545,7 @@ function drawSheetPreview() {
   syncBooklet(s, pages);
   updateSavings(slides, g.per, included);
   syncLayoutMode();
+  setupUi.sync();
   redrawBlankPages();
   if (sheetUi.on) schedulePreview();
 }
@@ -1800,6 +1809,15 @@ async function saveAgain() {
   result.textContent = `Saved ${saved} again.`;
 }
 
+/** The last PDF in a tab of its own, where the browser's viewer prints it. */
+let openUrl = "";
+function openSaved() {
+  if (!lastExport) return;
+  if (openUrl) URL.revokeObjectURL(openUrl);
+  openUrl = URL.createObjectURL(lastExport.blob);
+  window.open(openUrl, "_blank");
+}
+
 function startOver() {
   const edits = Object.keys(state.pageEdits).length || state.zones.length || state.masks.length;
   if (edits && !window.confirm("Remove all files and page edits? Your settings stay.")) return;
@@ -1854,7 +1872,7 @@ async function doExport() {
     $("#after-export").hidden = false;
     $("#save-again").hidden = false;
     result.className = "result";
-    result.textContent = `Saved ${saved}: ${state.settings.booklet ? "booklet of " : ""}${sheets} sheet${sheets === 1 ? "" : "s"}, ${formatBytes(bytes.length)}, in ${seconds.toFixed(1)} s${pipeline === "vector" ? ". Text stays as vectors." : "."}`;
+    result.textContent = `Saved ${saved}: ${state.settings.booklet ? "booklet of " : ""}${sheets} sheet${sheets === 1 ? "" : "s"}, ${formatBytes(bytes.length)}, in ${seconds.toFixed(1)}\u00a0s${pipeline === "vector" ? ". Text stays as vectors." : "."}`;
     showSavedCard(pages.length - notes, sheets);
     ready = true;
     track("export_done", { pages: pages.length - notes, sheets, seconds, pipeline });

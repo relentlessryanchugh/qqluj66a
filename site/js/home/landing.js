@@ -1,9 +1,9 @@
 // The start page's pictures and demos. Everything shown is drawn here from the sample slides; no file is opened until
 // the visitor chooses one or asks for the samples.
-import { placeOnSheet, presetById, resolveLayout } from "../layout.js?v=969a6d82d1";
-import { sheetNodes, svgEl } from "../sheet-ui.js?v=969a6d82d1";
-import { slidingPill } from "../pill.js?v=969a6d82d1";
-import { DECK, slide } from "./slides.js?v=969a6d82d1";
+import { placeOnSheet, presetById, resolveLayout } from "../layout.js?v=7ba52ac73e";
+import { sheetNodes, svgEl } from "../sheet-ui.js?v=7ba52ac73e";
+import { slidingPill } from "../pill.js?v=7ba52ac73e";
+import { DECK, slide } from "./slides.js?v=7ba52ac73e";
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");

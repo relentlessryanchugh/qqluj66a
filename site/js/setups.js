@@ -1,17 +1,26 @@
 // Saved setups: the built-in ones, the student's own, and their controls.
 // A setup is a named set of settings: style, layout, numbers and sharpness (not the price per page). Built-in ones
 // set only what their name promises; the student's own keep everything, in localStorage["setups.v1"].
-import { fromEnhancer } from "./old-settings.js?v=969a6d82d1";
-import { sanitizeSettings } from "./settings.js?v=969a6d82d1";
+import { fromEnhancer } from "./old-settings.js?v=7ba52ac73e";
+import { setupCard } from "./setup-cards.js?v=7ba52ac73e";
+import { presetById } from "./layout.js?v=7ba52ac73e";
+import { sanitizeSettings } from "./settings.js?v=7ba52ac73e";
 
 export const SETUP_KEY = "setups.v1";
 export const MAX_SETUPS = 20;
 const SETUP_FIELDS = ["booklet", "bookletPrint", "filters", "invert", "preserve", "weight", "paper", "presetId", "rows", "cols", "orientation", "margin", "gap", "order", "dpi", "quality", "tune", "paperStyle", "separator", "cutLines", "pageNumbers", "pageNumberStyle", "notesFillStyle", "showNotesHeader", "slideNumbers", "slideNumStart", "slideNumPos", "slideNumStyle"];
+const COLOR = { filters: ["posterize"], invert: "auto", preserve: true, weight: "standard" };
+// name: what a saved setup may not be called; title and note: what its card says
 export const BUILT_IN_SETUPS = [
-  { id: "b:8up", name: "8-up revision", s: { filters: ["posterize", "grayscale"], invert: "auto", preserve: true, booklet: false, presetId: "8s-portrait-4x2", margin: 5, cutLines: false, pageNumbers: true, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "br" } },
-  { id: "b:3up", name: "3-up with ruled lines", s: { filters: ["posterize"], invert: "auto", preserve: true, booklet: false, presetId: "3s-wide-side-notes", notesFillStyle: "ruled", showNotesHeader: true, margin: 7.5, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "tl" } },
-  { id: "b:ink", name: "Max ink saving", s: { filters: ["posterize", "grayscale", "threshold"], invert: "auto", preserve: true, weight: "fine" } },
+  { id: "b:1up", name: "Full page", title: "Full page", note: "1 big slide, in colour", s: { ...COLOR, booklet: false, presetId: "1s-full-landscape" } },
+  { id: "b:4up", name: "Everyday", title: "Everyday", note: "4 slides, in colour", s: { ...COLOR, booklet: false, presetId: "4s-across-grid" } },
+  { id: "b:3up", name: "3-up with ruled lines", title: "Room for notes", note: "3 slides, ruled lines", s: { filters: ["posterize"], invert: "auto", preserve: true, booklet: false, presetId: "3s-wide-side-notes", notesFillStyle: "ruled", showNotesHeader: true, margin: 7.5, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "tl" } },
+  { id: "b:8up", name: "8-up revision", title: "Save paper", note: "8 slides, in grey", s: { filters: ["posterize", "grayscale"], invert: "auto", preserve: true, booklet: false, presetId: "8s-portrait-4x2", margin: 5, cutLines: false, pageNumbers: true, slideNumbers: true, slideNumStyle: "pill", slideNumPos: "br" } },
+  { id: "b:fold", name: "Booklet", title: "Booklet", note: "Both sides, then fold", s: { ...COLOR, booklet: true, presetId: "2s-stacked-center" } },
+  { id: "b:ink", name: "Max ink saving", title: "Least ink", note: "Pure black and white", s: { filters: ["posterize", "grayscale", "threshold"], invert: "auto", preserve: true, weight: "fine" } },
 ];
+// names built-in setups have had from the start; one a student gave a setup before a newer built-in took it stays theirs
+const OLD_NAMES = ["3-up with ruled lines", "8-up revision", "Max ink saving"];
 
 export const cleanSetupName = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 40) : "");
 export const sameName = (a, b) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
@@ -26,7 +35,7 @@ export function loadSetups() {
   const out = [];
   for (const x of raw.slice(0, MAX_SETUPS + 1)) {
     const name = cleanSetupName(x?.name);
-    if (!name || !x.s || typeof x.s !== "object" || out.some((o) => sameName(o.name, name)) || BUILT_IN_SETUPS.some((b) => sameName(b.name, name))) continue;
+    if (!name || !x.s || typeof x.s !== "object" || out.some((o) => sameName(o.name, name)) || OLD_NAMES.some((b) => sameName(b, name))) continue;
     out.push({ id: `u:${out.length + 1}:${Date.now().toString(36)}`, name, s: pickSetup(sanitizeSettings(x.s)) });
   }
   return out;
@@ -59,7 +68,27 @@ export function bringOverEnhancer(setups) {
 }
 
 const $ = (sel) => document.querySelector(sel);
-/** app: { settings(): the current ones, update(settings): use these }. Returns { sync } for when settings change. */
+/**
+ * What a ready setup makes of the settings now. Trying one after another leaves nothing of the last one behind: while
+ * the settings are still what it made, a setup with a layout starts from the ones before it. trial: { base, made } or null.
+ */
+export function withSetup(x, now, trial) {
+  const base = trial && x.s.presetId && sameSettings(now, trial.made) ? trial.base : now;
+  const next = sanitizeSettings({ ...base, ...x.s, costPerPage: now.costPerPage, currency: now.currency });
+  if (next.presetId !== "custom") {
+    next.lastPresetId = next.presetId;
+    if (x.s.presetId && next.presetFilter !== "all") next.presetFilter = String(presetById(next.presetId).slides); // Layout opens on its cards
+  }
+  return { base: trial && sameSettings(now, trial.made) ? trial.base : now, made: next };
+}
+const LOOKS = ["costPerPage", "currency", "presetFilter", "lastPresetId", "advanced"]; // these change nothing on paper
+const sameSettings = (a, b) => Object.keys({ ...a, ...b }).every((k) => LOOKS.includes(k) || sameValue(a[k], b[k]));
+
+/**
+ * app: { settings(): the current ones, update(settings): use these, deck(): { aspect, pages } of what will print,
+ *   picked(): one was chosen, now(): the current settings in a few words }.
+ * Returns { sync } for when settings or pages change.
+ */
 export function setupControls(app) {
   const old = bringOverEnhancer(loadSetups());
   let setups = old.setups;
@@ -67,6 +96,8 @@ export function setupControls(app) {
   const setupById = (id) => allSetups().find((x) => x.id === id) || null;
   let activeSetup = null; // the setup picked last: it stays shown while the settings still match it
   let setupUndo = null;
+  let trial = null; // the settings before the first ready setup was tried, and the ones the last one made
+  let drawn = "";
   /** Whether the settings now are what setup x sets (custom-grid fields only count on a custom grid). */
   function setupMatches(x, s = app.settings()) {
     const custom = (x.s.presetId ?? s.presetId) === "custom";
@@ -79,19 +110,27 @@ export function setupControls(app) {
   }
 
   function renderSetups() {
-    const sel = $("#setup-select");
-    const group = (label, list) => {
-      const g = document.createElement("optgroup");
-      g.label = label;
-      g.append(...list.map((x) => new Option(x.name, x.id)));
-      return g;
-    };
-    sel.replaceChildren(new Option("Current settings", ""), group("Built in", BUILT_IN_SETUPS), ...(setups.length ? [group("Yours", setups)] : []));
+    drawn = "";
     syncSetups();
   }
+  /** Draw the cards again when what they show has changed: the pages, or a setting that a setup leaves alone. */
+  function drawCards() {
+    const s = app.settings(), deck = app.deck();
+    const key = JSON.stringify([pickSetup(s), deck, setups.map((x) => [x.id, x.name])]);
+    if (key === drawn) return;
+    drawn = key;
+    const focus = document.activeElement?.closest?.("[data-setup]")?.dataset.setup;
+    const card = (x) => setupCard(x, withSetup(x, s, trial).made, deck);
+    $("#setup-cards").replaceChildren(...BUILT_IN_SETUPS.map(card));
+    $("#setup-mine").replaceChildren(...setups.map(card));
+    $("#setup-yours").hidden = !setups.length;
+    if (focus) document.querySelector(`[data-setup="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  }
   function syncSetups() {
+    drawCards();
     const shown = shownSetup();
-    $("#setup-select").value = shown?.id || "";
+    for (const b of document.querySelectorAll("[data-setup]")) b.setAttribute("aria-pressed", String(b.dataset.setup === shown?.id));
+    $("#quick-now").textContent = shown ? "" : `Now: your own mix, ${app.now()}`;
     const mine = shown && !shown.id.startsWith("b:");
     const name = cleanSetupName($("#setup-name").value);
     $("#setup-rename").disabled = !mine || !name || name === shown.name;
@@ -112,18 +151,19 @@ export function setupControls(app) {
     const x = setupById(id);
     if (!x) return;
     const before = { ...app.settings(), filters: [...app.settings().filters] };
-    const next = sanitizeSettings({ ...app.settings(), ...x.s });
-    if (next.presetId !== "custom") next.lastPresetId = next.presetId;
+    const was = trial;
+    trial = withSetup(x, before, trial);
     activeSetup = id;
-    app.update(next);
-    setupHint(`Using “${x.name}”.`, () => { activeSetup = null; app.update(before); setupHint(""); });
+    app.update(trial.made);
+    app.picked();
+    setupHint(`Using “${x.title || x.name}”.`, () => { activeSetup = null; trial = was; app.update(before); setupHint(""); });
   }
 
   function saveSetup() {
     const input = $("#setup-name");
     const name = cleanSetupName(input.value);
     if (!name) { setupHint("Type a name for this setup first."); input.focus(); return; }
-    if (BUILT_IN_SETUPS.some((b) => sameName(b.name, name))) { setupHint(`“${name}” is a built-in setup. Pick another name.`); return; }
+    if (BUILT_IN_SETUPS.some((b) => sameName(b.name, name) || sameName(b.title, name))) { setupHint(`“${name}” is a ready setup. Pick another name.`); return; }
     const old = setups.find((x) => sameName(x.name, name));
     if (!old && setups.length >= MAX_SETUPS) { setupHint(`You can keep ${MAX_SETUPS} setups. Delete one to save another.`); return; }
     const prev = setups.map((x) => ({ ...x }));
@@ -164,10 +204,7 @@ export function setupControls(app) {
 
   function bindSetups() {
     renderSetups();
-    $("#setup-select").onchange = (e) => {
-      if (e.target.value) applySetup(e.target.value);
-      else syncSetups(); // "Current settings" is not something to switch to
-    };
+    $('[data-panel="quick"]').addEventListener("click", (e) => { const id = e.target.closest("[data-setup]")?.dataset.setup; if (id) applySetup(id); });
     $("#setup-save").onclick = saveSetup;
     $("#setup-name").oninput = syncSetups;
     $("#setup-name").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); saveSetup(); } };
@@ -181,7 +218,7 @@ export function setupControls(app) {
   /** Every setting as on a first visit, except what a sheet costs. Pages, edits and logo masks stay. */
   function restoreDefaults() {
     const before = { ...app.settings(), filters: [...app.settings().filters] }, { costPerPage, currency } = before;
-    activeSetup = null;
+    activeSetup = trial = null;
     app.update({ ...sanitizeSettings({}), costPerPage, currency });
     setupHint("Settings are back to their defaults.", () => { app.update(before); setupHint(""); });
   }
